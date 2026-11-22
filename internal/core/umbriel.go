@@ -152,7 +152,10 @@ func umbrielRecorderArgs(name string, w, h int) []string {
 	return []string{
 		"-o", name, "-c", "h264_vaapi", "-d", umbrielRenderNode, "-m", "flv", "-f", "pipe:1",
 		"-F", fmt.Sprintf("scale_vaapi=w=%d:h=%d:format=nv12", w, h),
-		"-p", "bf=0", "-p", "g=60", "-p", "qp=22",
+		// No B-frames and 1 frame in flight keep the delay low. A key frame
+		// only every 600 frames, because the stream runs over TCP and loses
+		// no frame, and a key frame of a full screen is large.
+		"-p", "bf=0", "-p", "async_depth=1", "-p", "g=600", "-p", "qp=24",
 	}
 }
 
