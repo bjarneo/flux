@@ -223,6 +223,15 @@ var errNoRecorder = errors.New("the remote desktop needs gpu-screen-recorder on 
 //   - config.EncoderCPU: gpu-screen-recorder with its CPU encoder, else
 //     wf-recorder.
 func pickRecorder(ctx context.Context, lookPath func(string) (string, error), encoder string) (recorder, error) {
+	if onUmbriel() {
+		// gpu-screen-recorder captures through KMS, which has no virtual
+		// outputs, so umbriel always uses wf-recorder.
+		path, err := lookPath(desktopCPURecorder)
+		if err != nil {
+			return recorder{}, errors.New("the remote desktop on umbriel needs wf-recorder on the computer. Install it with: sudo pacman -S wf-recorder")
+		}
+		return umbrielRecorder(path), nil
+	}
 	gpu, gpuErr := lookPath(desktopRecorder)
 	cpu, cpuErr := lookPath(desktopCPURecorder)
 	switch encoder {
@@ -353,6 +362,9 @@ func wakeMonitors(ctx context.Context, list func() ([]monitor, error), wake func
 // wakeDisplays turns on each display that is off. A Hyprland with a Lua
 // configuration takes a Lua dispatcher. An older Hyprland takes "dpms on".
 func wakeDisplays(ctx context.Context) error {
+	if onUmbriel() {
+		return umbrielWake(ctx)
+	}
 	if _, err := hyprctl(ctx, "dispatch", `hl.dsp.dpms({ action = "enable" })`); err == nil {
 		return nil
 	}
@@ -363,6 +375,9 @@ func wakeDisplays(ctx context.Context) error {
 // focusedMonitor returns the monitor with the focus in Hyprland, or an
 // empty string when hyprctl does not answer.
 func focusedMonitor(ctx context.Context) string {
+	if onUmbriel() {
+		return umbrielFocused(ctx)
+	}
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()
 	out, err := exec.CommandContext(ctx, "hyprctl", "monitors", "-j").Output()
@@ -528,6 +543,17 @@ func (d *Daemon) runDesktop(s *desktopSession, b desktopStart) {
 	// The recorder of the session before stops first.
 	if !waitTurn(ctx, s.prev) {
 		return
+	}
+	// A device with a second screen on umbriel sees a new output of its own size.
+	if spec, ok := extendFor(dev.Name); ok && onUmbriel() && !b.Extend {
+		if err := addUmbrielExtend(ctx, spec); err != nil {
+			fail(err)
+			return
+		}
+		defer removeUmbrielExtend()
+		b.Monitor = umbrielExtendOutput
+		b.MaxSize = max(desktopLimit(b.MaxSize), min(desktopMaxSize, max(spec.Width, spec.Height)))
+		d.logf("%s: second screen %s at %dx%d", dev.Name, umbrielExtendOutput, spec.Width, spec.Height)
 	}
 	plan, err := d.planDesktop(ctx, b)
 	if err != nil {
