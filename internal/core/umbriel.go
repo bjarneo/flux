@@ -34,8 +34,11 @@ const umbrielExtendOutput = "TABLET-1"
 // umbrielRenderNode is the render node that wf-recorder encodes on.
 var umbrielRenderNode = "/dev/dri/renderD128"
 
-// onUmbriel reports whether fluxd runs in an umbriel session.
-func onUmbriel() bool {
+// onUmbriel reports whether fluxd runs in an umbriel session. Tests
+// replace it, so that they do not depend on the session that runs them.
+var onUmbriel = detectUmbriel
+
+func detectUmbriel() bool {
 	if os.Getenv("UMBRIEL_SOCKET") == "" && os.Getenv("XDG_CURRENT_DESKTOP") != "umbriel" {
 		return false
 	}

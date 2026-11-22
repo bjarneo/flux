@@ -2,6 +2,9 @@ package core
 
 import "testing"
 
+// The tests of the package do not depend on the session that runs them.
+func init() { onUmbriel = func() bool { return false } }
+
 func TestParseUmbrielOutputs(t *testing.T) {
 	out := []byte(`[
 		{"name":"eDP-1","enabled":true,"powered":true,"focused":true,"transform":"normal",
