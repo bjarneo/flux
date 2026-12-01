@@ -287,6 +287,38 @@ Live shows the cells of the terminal with their colors and styles.
 It does not show images that a program draws in the terminal.
 Only an agent screen has Live. The screen of a terminal does not have it.
 
+## Usage
+
+The phone can show the same AI agent usage and limits as the **Agents** module in the Omarchy bar.
+`fluxd` reads the records of the module, so the phone needs no account and makes no network call.
+
+On Android, **Chats** shows an **AI usage** row for each computer that can send the records.
+The row opens a screen with the limits of each provider, the time until each limit resets, the tokens of today, of the last 7 days, and of all time, and the models that used the most tokens.
+The menu of an agent chat also has **Usage**, which shows the record of that agent's provider.
+
+The records are in `$XDG_STATE_HOME/omarchy/agents/usage/<id>.json`, or in `~/.local/state/omarchy/agents/usage/`.
+Each file is one provider, with these fields:
+
+- `name`, `tierLabel`, `usageStatusText`, and `authHelpText` name the provider, its plan, its status, and the help of the module.
+- `limits` lists each limit with `label`, `percent`, and `resetsAt`. `percent` is a fraction from 0 to 1.
+- `todayPrompts`, `todaySessions`, and `todayTotalTokens` count today.
+- `recentDays` has the tokens of each of the last 7 days.
+- `totalPrompts`, `totalSessions`, and `activeDays` count all time.
+- `modelUsage` has the tokens of each model.
+
+The phone gets the sum of `recentDays` as the tokens of the week.
+It gets the sum of `modelUsage` as the tokens of all time, and the 5 models that used the most tokens.
+The names of the models are the raw ids of the records.
+
+A limit with no `title` gets the title that the module derives from its label, for example **Session**, **Weekly**, or **Monthly**.
+
+`fluxd` hides a provider whose `enabled` is `false` under `providers` of the `omarchy.agents` object in `$XDG_CONFIG_HOME/omarchy/shell.json`.
+The providers follow `$XDG_STATE_HOME/omarchy/agents/order.json`, and the rest follow in name order.
+A provider with no usage, no limits, and no plan does not go to the phone.
+
+The records can hold the name of an account.
+`fluxd` does not send it, and the phone gets only the fields above.
+
 ## Notifications
 
 The phone posts a notification when an agent changes to blocked.
@@ -735,6 +767,9 @@ The widget shows no output.
 It does not show on the lock screen, but each person who sees the home screen of the unlocked phone can read the tasks.
 When that is a problem, remove the widget.
 
+The usage records of the Omarchy agents module can hold the name of an account.
+`fluxd` sends only the counters, the limits, and the model ids, and it keeps the account name on the computer.
+
 ## How it works
 
 `fluxd` follows each herdr session with its own connection, as below.
@@ -821,12 +856,14 @@ The `kind` field selects the message.
 
 | Kind | Sender | Body |
 | --- | --- | --- |
-| `state` | Computer | `enabled`, `running`, `control`, `terminals`, `bridge`, `review`, `agents`, `panes`, `workspaces`, `kinds`, and `sessions` |
+| `state` | Computer | `enabled`, `running`, `usage`, `control`, `terminals`, `bridge`, `review`, `agents`, `panes`, `workspaces`, `kinds`, and `sessions` |
 | `output` | Computer | `pane` and `format`, then `text` and `truncated`, or `error` |
 | `sent` | Computer | `pane` and `action`. When the reply failed, also `error`, and `code` for some errors. |
 | `created` | Computer | `what`, then `pane` or `error` |
 | `closed` | Computer | `pane`, and `error` when the close failed |
 | `request` | Phone | No other fields. The computer answers with `state`. |
+| `usage` | Phone | `request`. The computer answers with `usage`. |
+| `usage` | Computer | `request` and `providers`, the AI agent usage of each provider |
 | `read` | Phone | `pane`, `lines` from 1 to 1000, and `format`. Zero lines means 200. |
 | `keys` | Phone | `pane` and `keys`, 1 to 8 key names. The computer answers with `sent`. |
 | `prompt` | Phone | `pane`, `text`, and `answer`. The computer answers with `sent`. |
@@ -915,6 +952,22 @@ Each agent has `pane`, `agent`, `status`, `title`, `project`, and `workspace`:
 `project` is the base name of the agent's working folder.
 `control` is `true` when `herdr = true` and `herdr_control = true`.
 `terminals` is `true` when `control` is `true` and `herdr_terminals = true`.
+`usage` is `true` when `herdr = true`.
+A phone without `usage` talks to an older `fluxd`, and it hides the usage screen.
+
+A `usage` answer has a `providers` list:
+
+```json
+{"kind":"usage","providers":[{"id":"opencode","name":"OpenCode","tier":"Go","status":"","authHelp":"","scope":"","limits":[{"label":"Rolling (5h)","title":"Session","percent":0.05,"resetsAt":"2026-12-01T13:00:44.000Z"}],"stale":false,"fetchedAt":1796115101058,"updatedAt":"2026-12-01T08:51:41.059459+00:00","today":{"prompts":33,"sessions":5,"tokens":164886139},"week":{"tokens":123},"total":{"prompts":2599,"sessions":265,"activeDays":117,"tokens":123},"days":[{"date":"2026-11-25","tokens":298288532}],"topModels":[{"name":"deepseek-v4.1-flash","tokens":123}]}],"request":21}
+```
+
+`week.tokens` is the sum of the tokens of the recent days.
+`total.tokens` is the sum of all models of the record, also the ones that are not in `topModels`.
+`topModels` has up to 5 models.
+`days` has up to the 7 days of the record, in the order of the record.
+`percent` of a limit is a fraction from 0 to 1.
+`fetchedAt` is the time of the last fetch of the limits in epoch milliseconds.
+An empty `providers` list means that the computer has no records.
 
 `panes` lists the terminals, and it is empty when `terminals` is `false`.
 Each terminal has `pane`, `title`, `project`, and `workspace`.

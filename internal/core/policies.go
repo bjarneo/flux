@@ -165,6 +165,7 @@ func (d *Daemon) herdrViewForLocked(device string) herdrView {
 	v.Enabled = v.Enabled && d.permittedLocked(device, "herdr")
 	v.Running = v.Running && v.Enabled
 	v.Review = v.Review && v.Enabled
+	v.Usage = v.Usage && v.Enabled
 	v.Control = v.Control && v.Enabled && d.permittedLocked(device, "herdrControl")
 	v.Terminals = v.Terminals && v.Control && d.permittedLocked(device, "herdrTerminals")
 	if !v.Enabled {

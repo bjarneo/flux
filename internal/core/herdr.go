@@ -175,15 +175,17 @@ type agentHistory struct {
 }
 
 // herdrView is the herdr state in a flux.herdr state packet and in the
-// IPC state. Control is true when a phone can reply to the agents, start
-// agents, and close them. Terminals is true when a phone can also open
-// terminals and type in them. Panes are the terminals, and they are empty
-// when Terminals is false. Workspaces and Kinds are empty when Control is
-// false.
+// IPC state. Usage is true when a phone can read the AI agent usage of
+// the Omarchy agents panel. Control is true when a phone can reply to the
+// agents, start agents, and close them. Terminals is true when a phone
+// can also open terminals and type in them. Panes are the terminals, and
+// they are empty when Terminals is false. Workspaces and Kinds are empty
+// when Control is false.
 type herdrView struct {
 	Review     bool             `json:"review"`
 	Enabled    bool             `json:"enabled"`
 	Running    bool             `json:"running"`
+	Usage      bool             `json:"usage"`
 	Control    bool             `json:"control"`
 	Terminals  bool             `json:"terminals"`
 	Bridge     []string         `json:"bridge"`
@@ -302,7 +304,7 @@ func (d *Daemon) retryHerdrBridge(ctx context.Context) {
 func (d *Daemon) herdrViewLocked() herdrView {
 	v := herdrView{
 		Review:  d.cfg.Herdr,
-		Enabled: d.cfg.Herdr, Running: d.cfg.Herdr && d.herdrRunning,
+		Enabled: d.cfg.Herdr, Running: d.cfg.Herdr && d.herdrRunning, Usage: d.cfg.Herdr,
 		Control: d.herdrControlLocked(), Terminals: d.herdrTerminalsLocked(),
 		Agents:     ofHerdrSession(d.herdrAgents, "", agentPane),
 		Panes:      ofHerdrSession(d.herdrTerms, "", terminalPane),
@@ -346,7 +348,7 @@ func (d *Daemon) herdrTerminalsLocked() bool { return d.herdrControlLocked() && 
 func herdrStatePacket(v herdrView) *proto.Packet {
 	return proto.New(proto.TypeFluxHerdr, map[string]any{
 		"kind": "state", "enabled": v.Enabled, "running": v.Running, "control": v.Control,
-		"terminals": v.Terminals, "bridge": v.Bridge, "agents": v.Agents,
+		"terminals": v.Terminals, "usage": v.Usage, "bridge": v.Bridge, "agents": v.Agents,
 		"panes": v.Panes, "workspaces": v.Workspaces, "kinds": v.Kinds,
 		"review": v.Review, "sessions": v.Sessions,
 	})
@@ -891,11 +893,14 @@ func (d *Daemon) handleHerdr(dev *Device, l *lan.Link, p *proto.Packet) {
 		terminal := d.herdrTerminalLocked(body.Pane) || (body.Kind == "create" && body.What == "terminal")
 		d.mu.Unlock()
 		read := body.Kind == "read" || body.Kind == "diff"
+		// The usage of the Omarchy agents panel is a read too, so a phone
+		// gets it without herdr_control.
+		usage := body.Kind == "usage"
 		// A terminal stream checks its pane and mode in herdrTerminalOpen
 		// and answers with terminal_opened or terminal_closed, so the
 		// generic refusal below cannot cover its kinds.
 		stream := strings.HasPrefix(body.Kind, "terminal_")
-		if !stream && (!v.Enabled || (!read && !v.Control) || ((body.Kind == "input" || terminal) && !v.Terminals)) {
+		if !stream && (!v.Enabled || (!read && !usage && !v.Control) || ((body.Kind == "input" || terminal) && !v.Terminals)) {
 			kind := "sent"
 			if read {
 				kind = "output"
@@ -913,6 +918,9 @@ func (d *Daemon) handleHerdr(dev *Device, l *lan.Link, p *proto.Packet) {
 			if body.Kind == "read" {
 				failed = viewResponse(failed, reviewRead{format: body.Format, path: body.Path, request: req})
 			}
+			if usage {
+				failed = proto.New(proto.TypeFluxHerdr, map[string]any{"kind": "usage", "providers": []HerdrUsageProvider{}, "error": "This feature is off for this device"})
+			}
 			d.herdrSend(dev, l, withRequest(failed, req))
 			return
 		}
@@ -926,6 +934,11 @@ func (d *Daemon) handleHerdr(dev *Device, l *lan.Link, p *proto.Packet) {
 		state := herdrStatePacket(d.herdrViewForLocked(dev.ID))
 		d.mu.Unlock()
 		_ = l.Send(state)
+	case "usage":
+		// The AI agent usage of the Omarchy agents panel. It reads the
+		// records of the panel, so it needs no herdr call.
+		providers := d.herdrUsage()
+		d.herdrSend(dev, l, withRequest(proto.New(proto.TypeFluxHerdr, map[string]any{"kind": "usage", "providers": providers}), req))
 	case "read":
 		if body.Format == "diff" || req != "" {
 			d.readHerdrView(dev, l, reviewRead{pane: body.Pane, path: body.Path, format: body.Format, lines: body.Lines, request: req})
