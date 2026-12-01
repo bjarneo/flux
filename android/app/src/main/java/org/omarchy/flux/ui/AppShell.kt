@@ -539,6 +539,7 @@ private fun DetailScreen(route: Route, state: UiState, current: () -> Nav, go: (
         )
         page.startsWith(AGENT_PAGE) -> key(page) { TiledAgentScreen(device, page.removePrefix(AGENT_PAGE), pop) }
         page.startsWith(TERMINAL_PAGE) -> key(page) { TiledTerminalScreen(device, page.removePrefix(TERMINAL_PAGE), pop) }
+        page == USAGE_PAGE -> TiledUsageScreen(device, pop)
         // The new pane replaces this page, so Back skips it.
         page == NEW_PANE_PAGE -> TiledNewPaneScreen(device, pop) { what, pane ->
             val nav = current()

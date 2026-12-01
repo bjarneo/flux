@@ -556,6 +556,7 @@ See [camera and streams](camera.md) for direct capture and live media.
 
 When [herdr](https://herdr.dev) runs on the computer, each agent has a chat in **Chats**. An agent that waits for input is on top, under **Needs you**. Open its chat to answer. With **Agent control** on, an agent that is blocked also shows its question and choices in its notification. To see the herdr terminals of 1 computer, open **Terminals** in the menu of its chat.
 The phone shows the status and the colored output of each coding agent, and posts a notification when an agent needs input or finishes.
+**Chats** also shows an **AI usage** row for each computer, with the limits and the tokens of the AI agents that the Omarchy Agents widget tracks. See [AI usage](herdr.md#usage).
 
 To answer agents from the phone, turn on **Agent control**.
 In the Flux window, open the **Phone** page, find the **Access** card, and select **Turn on** under **Agent control**.

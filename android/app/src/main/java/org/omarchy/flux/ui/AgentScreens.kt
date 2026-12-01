@@ -136,6 +136,7 @@ import org.omarchy.flux.core.choicesOpen
 import org.omarchy.flux.core.parseDiff
 import org.omarchy.flux.core.terminalClosePending
 import org.omarchy.flux.core.terminalControlReady
+import org.omarchy.flux.core.usageForAgent
 import org.omarchy.flux.mic.MicSession
 import org.omarchy.flux.voice.Dictation
 import org.omarchy.flux.voice.DictationBar
@@ -336,6 +337,8 @@ fun TiledAgentScreen(d: DeviceUi, pane: String, onBack: () -> Unit) {
     var liveAsk by remember(d.id, pane) { mutableStateOf(false) }
     // True while the key row shows in the dock.
     var keysOpen by rememberSaveable(d.id, pane) { mutableStateOf(false) }
+    // True while the AI usage of the agent shows in its sheet.
+    var usageOpen by rememberSaveable(d.id, pane) { mutableStateOf(false) }
     val agent = d.herdr?.agent(pane)
     val status = agent?.status
     val demo = isDemo(d.id)
@@ -487,6 +490,10 @@ fun TiledAgentScreen(d: DeviceUi, pane: String, onBack: () -> Unit) {
                 review = null,
                 keys = if (control && !direct) keysOpen else null,
                 onKeys = { keysOpen = !keysOpen },
+                usage = if (agent != null && herdr.usage) ({
+                    HerdrSync.usage(FluxCore, d.id)
+                    usageOpen = true
+                }) else null,
                 close = if (control && d.online) ({ closer.ask() }) else null,
             )
         }
@@ -581,6 +588,15 @@ fun TiledAgentScreen(d: DeviceUi, pane: String, onBack: () -> Unit) {
             review = false
         }
     }
+    if (usageOpen) {
+        UsageSheet(
+            provider = usageForAgent(agent?.agent.orEmpty(), d.herdrUsage?.providers.orEmpty()),
+            loading = d.herdrUsage?.loading == true,
+            error = d.herdrUsage?.error,
+            onRetry = { HerdrSync.usage(FluxCore, d.id) },
+            onDismiss = { usageOpen = false },
+        )
+    }
     closer.Dialog("Close ${agent?.agent ?: "the agent"}?", "herdr closes $pane on ${d.name}, and the agent in it stops.")
 }
 
@@ -613,12 +629,19 @@ private fun AgentAvatar(s: AgentStatus?) {
 
 /**
  * The menu of the agent screen. Each action shows only when it is set:
- * read the output again, show the changes, show or hide the key row, and
- * close the agent. [keys] is true while the key row shows.
+ * read the output again, show the changes, show or hide the key row, show
+ * the AI usage, and close the agent. [keys] is true while the key row shows.
  */
 @Composable
-private fun AgentMenu(refresh: (() -> Unit)?, review: (() -> Unit)?, keys: Boolean?, onKeys: () -> Unit, close: (() -> Unit)?) {
-    if (refresh == null && review == null && keys == null && close == null) return
+private fun AgentMenu(
+    refresh: (() -> Unit)?,
+    review: (() -> Unit)?,
+    keys: Boolean?,
+    onKeys: () -> Unit,
+    usage: (() -> Unit)?,
+    close: (() -> Unit)?,
+) {
+    if (refresh == null && review == null && keys == null && usage == null && close == null) return
     var open by remember { mutableStateOf(false) }
     Box {
         Box(
@@ -632,6 +655,7 @@ private fun AgentMenu(refresh: (() -> Unit)?, review: (() -> Unit)?, keys: Boole
                 refresh?.let { Triple("Refresh", Ic.refresh, it) },
                 review?.let { Triple("Changes", Ic.diff, it) },
                 keys?.let { Triple(if (it) "Hide keys" else "Show keys", Ic.keyboard, onKeys) },
+                usage?.let { Triple("Usage", Ic.agent, it) },
                 close?.let { Triple("Close the agent", Ic.close, it) },
             )
             for ((label, icon, action) in items) {

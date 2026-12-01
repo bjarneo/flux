@@ -26,6 +26,9 @@ private const val CREATE_TIMEOUT_MS = 60_000L
 /** How long a reply waits for the answer of the computer. */
 private const val REPLY_TIMEOUT_MS = 10_000L
 
+/** How long a usage request waits for its answer. fluxd reads the records of the Omarchy agents panel. */
+private const val USAGE_TIMEOUT_MS = 15_000L
+
 /** How long a terminal open waits for terminal_opened. fluxd answers each open within 15 seconds. */
 private const val TERMINAL_OPEN_TIMEOUT_MS = 20_000L
 
@@ -63,6 +66,12 @@ object HerdrSync {
 
     /** Counts the replies, so that a late timeout does not replace a newer reply. The core lock guards it. */
     private var replies = 0L
+
+    /** Counts the usage requests, so that a late timeout does not replace a newer request. The core lock guards it. */
+    private var usageSeq = 0L
+
+    /** The newest usage request of each device, by device ID. The core lock guards it. */
+    private val usageRequests = HashMap<String, Long>()
 
     /** Counts the terminal opens and releases, so that a late answer matches its request. */
     private var terminalSeq = 0L
@@ -131,6 +140,17 @@ object HerdrSync {
             }
             "terminal_closed" -> onTerminalClosed(d, p.body)
             "terminal_input_error" -> onTerminalInputError(d, p.body)
+            "usage" -> {
+                val providers = parseHerdrUsage(p.body) ?: return
+                val request = p.long("request")
+                val expected = usageRequests[d.id]
+                if (request != null && expected != null && request != expected) return
+                d.herdrUsage = HerdrUsageState(
+                    providers,
+                    loading = false,
+                    error = p.string("error")?.takeIf { it.isNotEmpty() },
+                )
+            }
             else -> Log.d(TAG, "ignored flux.herdr kind ${p.string("kind")}")
         }
     }
@@ -169,6 +189,36 @@ object HerdrSync {
     /** Asks the computer for its agent list now. */
     fun request(core: FluxCore, id: String) {
         core.device(id)?.send(Packet(Types.FLUX_HERDR, bodyOf("kind" to "request")))
+    }
+
+    /**
+     * Asks the computer for the AI agent usage of the Omarchy Agents widget.
+     * The last list stays on screen until the answer comes. A request that
+     * does not answer within [USAGE_TIMEOUT_MS] ends with an error.
+     */
+    fun usage(core: FluxCore, id: String) {
+        val token = core.locked {
+            val d = core.device(id) ?: return@locked null
+            val request = ++usageSeq
+            usageRequests[id] = request
+            d.herdrUsage = (d.herdrUsage ?: HerdrUsageState()).copy(loading = true, error = null)
+            if (!d.send(Packet(Types.FLUX_HERDR, bodyOf("kind" to "usage", "request" to request)))) {
+                d.herdrUsage = (d.herdrUsage ?: HerdrUsageState()).copy(
+                    loading = false, error = "${d.identity.deviceName} is not reachable",
+                )
+                return@locked null
+            }
+            request
+        } ?: return
+        core.scheduler.schedule({
+            core.locked {
+                val d = core.device(id) ?: return@locked
+                val state = d.herdrUsage ?: return@locked
+                if (token == usageRequests[id] && state.loading) {
+                    d.herdrUsage = state.copy(loading = false, error = "${d.identity.deviceName} did not answer")
+                }
+            }
+        }, USAGE_TIMEOUT_MS, TimeUnit.MILLISECONDS)
     }
 
     /**
