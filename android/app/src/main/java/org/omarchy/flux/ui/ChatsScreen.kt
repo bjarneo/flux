@@ -81,6 +81,7 @@ import org.omarchy.flux.core.newAgentTarget
 import org.omarchy.flux.core.needsEmptyLine
 import org.omarchy.flux.core.showsWake
 import org.omarchy.flux.core.stripComputers
+import org.omarchy.flux.core.usageSummary
 
 /** The first time that the list showed each row whose start is not known. It lives as long as the app process. */
 private val listClock = SeenClock()
@@ -157,6 +158,12 @@ fun ChatsScreen(
         val many = devices.count { it.paired && it.online && it.herdr?.anyRunning == true } > 1
         // A search looks in all sessions, so the strips and the session filter apply only with no search.
         val strips = if (query.isBlank()) stripComputers(devices).filter { scope == null || it.id == scope } else emptyList()
+        // The computers that can send the AI agent usage of the Omarchy Agents widget.
+        val usageComputers = if (query.isBlank()) {
+            devices.filter { it.paired && it.online && it.herdr?.usage == true && (scope == null || it.id == scope) }
+        } else {
+            emptyList()
+        }
         val agentRows = if (query.isBlank()) agentsOfPickedSessions(list.agents, devices) { HerdrSessionPrefs.picked(context, it) } else list.agents
         // With no search, a list with nothing that needs the user says so.
         val showEmpty = query.isBlank() && list.needs.isEmpty()
@@ -187,8 +194,22 @@ fun ChatsScreen(
                 }
                 items(agentRows, key = { it.key }) { r -> AgentChatRow(r, many, context, actions, selected) }
             }
+            if (usageComputers.isNotEmpty()) {
+                item(key = "h-usage") {
+                    SectionHead(
+                        "AI usage", null, Tn.sub,
+                        first = list.needs.isEmpty() && !showEmpty && agentRows.isEmpty() && strips.isEmpty(),
+                    )
+                }
+                items(usageComputers, key = { "usage-${it.id}" }) { d -> UsageChatRow(d, usageComputers.size > 1, actions) }
+            }
             if (list.computers.isNotEmpty()) {
-                item(key = "h-computers") { SectionHead("Computers", null, Tn.sub, first = list.needs.isEmpty() && !showEmpty && agentRows.isEmpty() && strips.isEmpty()) }
+                item(key = "h-computers") {
+                    SectionHead(
+                        "Computers", null, Tn.sub,
+                        first = list.needs.isEmpty() && !showEmpty && agentRows.isEmpty() && strips.isEmpty() && usageComputers.isEmpty(),
+                    )
+                }
                 items(list.computers, key = { it.key }) { r -> ComputerChatRow(r, context, actions, selected) }
             }
             if (list.isEmpty && query.isNotBlank()) {
@@ -475,6 +496,26 @@ private fun shortTime(context: Context, at: Long): String {
     if (at <= 0) return ""
     if (dayOf(at) == dayOf(System.currentTimeMillis())) return timeText(context, at)
     return java.text.DateFormat.getDateInstance(java.text.DateFormat.SHORT).format(java.util.Date(at))
+}
+
+/**
+ * The AI usage of 1 computer: the limits and the tokens of its agents. The
+ * row shows only what the phone already holds. A tap opens the usage
+ * screen, which reads the numbers.
+ */
+@Composable
+private fun UsageChatRow(d: DeviceUi, many: Boolean, actions: ChatActions) {
+    val providers = d.herdrUsage?.providers.orEmpty()
+    val summary = remember(providers) { usageSummary(providers) }.ifEmpty { "Limits and tokens of the agents" }
+    val line = if (many) "${d.name} · $summary" else summary
+    ChatRowFrame(
+        avatar = { ChatAvatar(Ic.agent, tint = Tn.blue, fill = Tn.tile, edge = Tn.line) },
+        title = "AI usage",
+        line = { T(line, size = 13, color = Tn.sub, maxLines = 1) },
+        time = "",
+        description = "AI usage on ${d.name}, $summary",
+        onClick = { actions.open(Route(d.id, USAGE_PAGE)) },
+    )
 }
 
 /**
