@@ -51,6 +51,12 @@ func umbriel(ctx context.Context, args ...string) ([]byte, error) {
 	defer cancel()
 	out, err := exec.CommandContext(ctx, "umbriel", args...).Output()
 	if err != nil {
+		var exit *exec.ExitError
+		if errors.As(err, &exit) {
+			if msg := strings.TrimSpace(string(exit.Stderr)); msg != "" {
+				return nil, fmt.Errorf("umbriel %s: %s", args[0], strings.TrimPrefix(msg, "error: "))
+			}
+		}
 		return nil, fmt.Errorf("umbriel %s: %w", args[0], err)
 	}
 	return out, nil

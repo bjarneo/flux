@@ -311,6 +311,9 @@ func (d *Daemon) answerShortcut(dev *Device, job *shortcutJob) {
 // runShortcut runs the binding or the action of b. A request only runs
 // nothing.
 func (d *Daemon) runShortcut(b shortcutBody) error {
+	if onUmbriel() {
+		return d.runShortcutUmbriel(b)
+	}
 	ctx := d.ctx
 	switch {
 	case b.Run != "":
@@ -348,6 +351,9 @@ func (d *Daemon) runShortcut(b shortcutBody) error {
 // shortcutState returns the workspaces and the active workspace. With
 // list, it also returns the shortcuts, and with windows the windows.
 func (d *Daemon) shortcutState(list, windows bool) (map[string]any, error) {
+	if onUmbriel() {
+		return d.shortcutStateUmbriel(list, windows)
+	}
 	ctx := d.ctx
 	body := map[string]any{}
 	if list {

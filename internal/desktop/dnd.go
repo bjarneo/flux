@@ -46,6 +46,8 @@ func NewDND() *DND {
 		d.kind = "omarchy-shell"
 	case onPath("makoctl"):
 		d.kind = "mako"
+	case onPath("noctalia"):
+		d.kind = "noctalia"
 	}
 	return d
 }
@@ -63,7 +65,7 @@ func onPath(name string) bool {
 	return err == nil
 }
 
-// Kind returns "omarchy-shell", "mako", or an empty string.
+// Kind returns "omarchy-shell", "mako", "noctalia", or an empty string.
 func (d *DND) Kind() string { return d.kind }
 
 // Get returns the Do Not Disturb state. ok is false when the service does
@@ -80,6 +82,14 @@ func (d *DND) Get() (on, ok bool) {
 			return false, false
 		}
 		return makoDND(string(out)), true
+	case "noctalia":
+		ctx, cancel := context.WithTimeout(context.Background(), dndTimeout)
+		defer cancel()
+		out, err := dndCommand(ctx, "noctalia", "msg", "notification-dnd-status").Output()
+		if err != nil {
+			return false, false
+		}
+		return noctaliaDND(string(out))
 	}
 	return false, false
 }
@@ -155,6 +165,15 @@ func (d *DND) Set(on bool) error {
 			return fmt.Errorf("makoctl: %w: %s", err, strings.TrimSpace(string(out)))
 		}
 		return nil
+	case "noctalia":
+		value := "off"
+		if on {
+			value = "on"
+		}
+		if out, err := dndCommand(ctx, "noctalia", "msg", "notification-dnd-set", value).CombinedOutput(); err != nil {
+			return fmt.Errorf("noctalia: %w: %s", err, strings.TrimSpace(string(out)))
+		}
+		return nil
 	}
 	return errors.New("no supported notification service")
 }
@@ -166,6 +185,18 @@ func omarchyDND(out string) (on, ok bool) {
 	case "on":
 		return true, true
 	case "off":
+		return false, true
+	}
+	return false, false
+}
+
+// noctaliaDND reads the output of `noctalia msg notification-dnd-status`,
+// "on" or "off". ok is false for any other output.
+func noctaliaDND(out string) (on, ok bool) {
+	switch strings.ToLower(strings.TrimSpace(out)) {
+	case "on", "true", "enabled":
+		return true, true
+	case "off", "false", "disabled":
 		return false, true
 	}
 	return false, false
