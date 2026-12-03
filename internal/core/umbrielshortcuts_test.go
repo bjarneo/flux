@@ -14,7 +14,7 @@ func TestUmbrielShortcuts(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	got := umbrielShortcuts(binds)
+	got := umbrielShortcuts(binds, nil)
 	var descs, keys []string
 	for _, s := range got {
 		descs = append(descs, s.Description)
@@ -77,5 +77,31 @@ func TestUmbrielAction(t *testing.T) {
 		if _, err := umbrielAction(b); err == nil {
 			t.Errorf("%+v: no error", b)
 		}
+	}
+}
+
+func TestUmbrielComments(t *testing.T) {
+	conf := `[input]
+"Mod+X" = "nope" # Not a bind
+[keybinds]
+"Mod+B" = "spawn google-chrome-stable" # Navegador
+"Mod+C" = "spawn echo '#no'"
+"Mod+O" = { action = "overview-toggle", repeat = false } # Vista general
+"Mod+W" = "window-close"
+[layout]
+`
+	c := umbrielComments(strings.NewReader(conf))
+	want := map[string]string{"Mod+B": "Navegador", "Mod+O": "Vista general"}
+	if !reflect.DeepEqual(c, want) {
+		t.Fatalf("got %v", c)
+	}
+	binds := []umbrielBind{{"Mod+B", "spawn google-chrome-stable"}, {"Mod+W", "window-close"}}
+	got := umbrielShortcuts(binds, c)
+	if got[0].Description != "Navegador" || got[1].Description != "window close" {
+		t.Fatalf("got %+v", got)
+	}
+	// The reference does not depend on the comment.
+	if got[0].Ref != umbrielBindRef(binds[0]) {
+		t.Fatal("the comment changed the reference")
 	}
 }

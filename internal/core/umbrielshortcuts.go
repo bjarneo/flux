@@ -9,17 +9,25 @@ package core
 //
 // umbriel bindings have no description, so the description is the action
 // itself: "spawn ghostty" becomes "ghostty", and "window-close" becomes
-// "window close". The reference of a binding is a hash of its keys and its
+// "window close". A comment at the end of the line of the binding in the
+// [keybinds] table of config.toml replaces it:
+//
+//	"Mod+B" = "spawn google-chrome-stable" # Browser
+//
+// The reference of a binding is a hash of its keys and its
 // action, so that it stays the same while the configuration does not
 // change.
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"hash/fnv"
+	"io"
+	"os"
 	"path/filepath"
 	"regexp"
 	"sort"
@@ -127,14 +135,60 @@ func umbrielDescription(action string) string {
 	return strings.ReplaceAll(action, "-", " ")
 }
 
+// umbrielBindComment matches 1 binding with a comment at the end of the
+// line: the key combination, the action as a string or a table, and the
+// comment.
+var umbrielBindComment = regexp.MustCompile(`^\s*"([^"]+)"\s*=\s*("(?:[^"\\]|\\.)*"|\{[^}]*\})\s*#\s*(.+?)\s*$`)
+
+// umbrielComments reads the comments at the end of the bindings in the
+// [keybinds] table of an umbriel config.toml, by key combination.
+func umbrielComments(r io.Reader) map[string]string {
+	out := map[string]string{}
+	in := false
+	sc := bufio.NewScanner(r)
+	for sc.Scan() {
+		line := strings.TrimSpace(sc.Text())
+		if strings.HasPrefix(line, "[") {
+			in = line == "[keybinds]"
+			continue
+		}
+		if !in {
+			continue
+		}
+		if m := umbrielBindComment.FindStringSubmatch(line); m != nil {
+			out[m[1]] = cutText(m[3], 80)
+		}
+	}
+	return out
+}
+
+// umbrielConfigComments reads the comments of the config.toml of the user.
+func umbrielConfigComments() map[string]string {
+	dir := os.Getenv("XDG_CONFIG_HOME")
+	if dir == "" {
+		home, _ := os.UserHomeDir()
+		dir = filepath.Join(home, ".config")
+	}
+	f, err := os.Open(filepath.Join(dir, "umbriel", "config.toml"))
+	if err != nil {
+		return nil
+	}
+	defer f.Close()
+	return umbrielComments(f)
+}
+
 // umbrielShortcuts returns the bindings that the phone can run, 1 for each
-// description, in the order of the configuration.
-func umbrielShortcuts(binds []umbrielBind) []Shortcut {
+// description, in the order of the configuration. comments holds the
+// descriptions that replace the action, by key combination.
+func umbrielShortcuts(binds []umbrielBind, comments map[string]string) []Shortcut {
 	seen := map[string]bool{}
 	out := []Shortcut{}
 	for _, b := range binds {
 		name := strings.Fields(b.Action)[0]
 		d := umbrielDescription(b.Action)
+		if c := comments[b.Keys]; c != "" {
+			d = c
+		}
 		if umbrielMouse(b.Keys) || umbrielSkipped[name] || seen[d] {
 			continue
 		}
@@ -327,7 +381,7 @@ func (d *Daemon) runShortcutUmbriel(b shortcutBody) error {
 			return err
 		}
 		allowed := map[string]bool{}
-		for _, s := range umbrielShortcuts(binds) {
+		for _, s := range umbrielShortcuts(binds, umbrielConfigComments()) {
 			allowed[s.Ref] = true
 		}
 		for _, bind := range binds {
@@ -364,7 +418,7 @@ func (d *Daemon) shortcutStateUmbriel(list, windows bool) (map[string]any, error
 		if err != nil {
 			return nil, err
 		}
-		body["shortcuts"] = umbrielShortcuts(binds)
+		body["shortcuts"] = umbrielShortcuts(binds, umbrielConfigComments())
 	}
 	wsData, err := umbriel(ctx, "workspaces", "--json")
 	if err != nil {

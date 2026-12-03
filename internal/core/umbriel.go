@@ -217,11 +217,6 @@ func extendFor(name string) (extendSpec, bool) {
 // addUmbrielExtend adds the second screen and waits until umbriel lists it.
 // It replaces a second screen that exists, so the size always fits.
 func addUmbrielExtend(ctx context.Context, s extendSpec) error {
-	_, _ = umbriel(ctx, "output-destroy", umbrielExtendOutput)
-	mode := fmt.Sprintf("%dx%d@%d", s.Width, s.Height, s.FPS)
-	if _, err := umbriel(ctx, "output-create", umbrielExtendOutput, mode); err != nil {
-		return fmt.Errorf("add the second screen: %w", err)
-	}
 	scale := s.Scale
 	if scale == 0 {
 		scale = 1
@@ -231,12 +226,31 @@ func addUmbrielExtend(ctx context.Context, s extendSpec) error {
 			scale = 1.5
 		}
 	}
-	_, _ = umbriel(ctx, "config", "set", "output."+umbrielExtendOutput+".scale", strconv.FormatFloat(scale, 'f', -1, 64))
+	if err := addUmbrielOutput(ctx, umbrielExtendOutput, s.Width, s.Height, s.FPS, scale); err != nil {
+		return fmt.Errorf("add the second screen: %w", err)
+	}
+	return nil
+}
+
+func removeUmbrielExtend() {
+	removeUmbrielOutput(umbrielExtendOutput)
+}
+
+// addUmbrielOutput adds the virtual output name of w × h pixels at fps with
+// the scale, and waits until umbriel lists it. An output with that name that
+// an earlier session left goes away first.
+func addUmbrielOutput(ctx context.Context, name string, w, h, fps int, scale float64) error {
+	_, _ = umbriel(ctx, "output-destroy", name)
+	mode := fmt.Sprintf("%dx%d@%d", w, h, fps)
+	if _, err := umbriel(ctx, "output-create", name, mode); err != nil {
+		return err
+	}
+	_, _ = umbriel(ctx, "config", "set", "output."+name+".scale", strconv.FormatFloat(scale, 'f', -1, 64))
 	deadline := time.Now().Add(3 * time.Second)
 	for time.Now().Before(deadline) {
 		if ms, err := umbrielMonitors(ctx); err == nil {
 			for _, m := range ms {
-				if m.Name == umbrielExtendOutput {
+				if m.Name == name {
 					return nil
 				}
 			}
@@ -247,13 +261,13 @@ func addUmbrielExtend(ctx context.Context, s extendSpec) error {
 		case <-time.After(100 * time.Millisecond):
 		}
 	}
-	return errors.New("umbriel did not add the second screen")
+	return fmt.Errorf("umbriel did not add the output %s", name)
 }
 
-// removeUmbrielExtend removes the second screen. It runs after the session,
-// so it uses its own context.
-func removeUmbrielExtend() {
-	ctx := context.Background()
-	_, _ = umbriel(ctx, "output-destroy", umbrielExtendOutput)
-	_, _ = umbriel(ctx, "config", "unset", "output."+umbrielExtendOutput+".scale")
+// removeUmbrielOutput removes the virtual output name and its scale.
+func removeUmbrielOutput(name string) {
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	_, _ = umbriel(ctx, "output-destroy", name)
+	_, _ = umbriel(ctx, "config", "unset", "output."+name+".scale")
 }
