@@ -69,6 +69,12 @@ type callState struct {
 	// ringing is true from the first ringing packet of a call to its end,
 	// so that a call.ringing rule runs once for each call.
 	ringing bool
+
+	// caller is the caller of the last call.ringing rule run. On Android 12
+	// and later the first ringing packet often has no number, and a second
+	// one brings the number and the contact name. The rule then runs again
+	// with them.
+	caller string
 }
 
 // callBody is the body of a flux.telephony packet.
@@ -163,8 +169,10 @@ func (d *Daemon) callEvent(dev *Device, l *lan.Link, b callBody) {
 			c.notice = 0
 		}
 		if b.Event == "ringing" {
-			if !c.ringing {
+			known := strings.TrimSpace(b.PhoneNumber) != "" || strings.TrimSpace(b.ContactName) != ""
+			if !c.ringing || (known && b.caller() != c.caller) {
 				c.ringing = true
+				c.caller = b.caller()
 				d.emitAutomation(callAutomation("call.ringing", dev, b))
 			}
 			// A second ringing packet, with the number or the name, replaces

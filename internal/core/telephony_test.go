@@ -4,6 +4,7 @@ import (
 	"io"
 	"log"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -224,4 +225,26 @@ func TestCallEventReadsNameUnderLock(t *testing.T) {
 	dev.setIdentity(proto.Identity{DeviceName: "Pixel 9"})
 	d.mu.Unlock()
 	waitIdle(t, d, &d.content.mediaQ)
+}
+
+// TestCallRingingRuleGetsTheCaller checks that the call.ringing rule runs
+// again when the number and the name come after the first ring, as on
+// Android 12 and later, and only then.
+func TestCallRingingRuleGetsTheCaller(t *testing.T) {
+	d := &Daemon{cfg: &config.Config{}, logger: log.New(io.Discard, "", 0), automationQ: make(chan automationEvent, 8)}
+	dev := &Device{ID: "p1", Name: "Pixel 9", Paired: true}
+	d.callEvent(dev, nil, callBody{Event: "ringing"})
+	d.callEvent(dev, nil, callBody{Event: "ringing", PhoneNumber: "+34600123456", ContactName: "María"})
+	d.callEvent(dev, nil, callBody{Event: "ringing", PhoneNumber: "+34600123456", ContactName: "María"})
+	d.callEvent(dev, nil, callBody{Event: "ringing", IsCancel: "true"})
+	d.callEvent(dev, nil, callBody{Event: "ringing", PhoneNumber: "+34911222333"})
+	var callers []string
+	for len(d.automationQ) > 0 {
+		e := <-d.automationQ
+		callers = append(callers, e.Env["FLUX_CALLER"])
+	}
+	want := []string{"Unknown caller", "María", "+34911222333"}
+	if strings.Join(callers, "|") != strings.Join(want, "|") {
+		t.Fatalf("rules ran for %v, want %v", callers, want)
+	}
 }
