@@ -130,6 +130,9 @@ func doctor() {
 	_, wtypeErr := exec.LookPath("wtype")
 	check(wtypeErr == nil, "wtype is installed, so the phone keyboard can type here",
 		"The phone keyboard needs wtype. Install it with: sudo pacman -S wtype")
+	if os.Getenv("XDG_CURRENT_DESKTOP") == "umbriel" || os.Getenv("UMBRIEL_SOCKET") != "" {
+		checkUmbriel(check)
+	}
 	// The remote desktop is optional. It shows this screen on the phone.
 	// Without its capability, gsr-kms-server asks for a password at each
 	// start of the stream.
@@ -400,4 +403,26 @@ func herdrCoreNote(serverRuns bool) string {
 // herdr socket: the socket does not exist, or nothing listens on it.
 func herdrDown(err error) bool {
 	return errors.Is(err, fs.ErrNotExist) || errors.Is(err, syscall.ECONNREFUSED)
+}
+
+// checkUmbriel checks the parts that Flux uses on the umbriel compositor:
+// the umbriel commands for the shortcuts and the screens, wf-recorder for
+// the remote desktop, and Noctalia for Do Not Disturb.
+func checkUmbriel(check func(ok bool, pass, fix string)) {
+	run := func(args ...string) error {
+		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+		defer cancel()
+		return exec.CommandContext(ctx, args[0], args[1:]...).Run()
+	}
+	_, umbErr := exec.LookPath("umbriel")
+	ok := umbErr == nil && run("umbriel", "workspaces", "--json") == nil && run("umbriel", "config", "get", "keybinds") == nil
+	check(ok, "umbriel answers, so the phone can run the shortcuts and move the windows",
+		"umbriel does not answer. Check that fluxd runs in the umbriel session: systemctl --user show-environment | grep UMBRIEL")
+	_, wfErr := exec.LookPath("wf-recorder")
+	check(wfErr == nil, "wf-recorder is installed, so the remote desktop works on umbriel",
+		"The remote desktop on umbriel needs wf-recorder. Install it with: sudo pacman -S wf-recorder")
+	if _, err := exec.LookPath("noctalia"); err == nil {
+		check(run("noctalia", "msg", "notification-dnd-status") == nil, "Noctalia answers, so Do Not Disturb syncs with the phone",
+			"Noctalia does not answer, so Do Not Disturb does not sync. Check that noctalia runs")
+	}
 }

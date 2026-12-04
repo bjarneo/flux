@@ -54,6 +54,9 @@ object Shortcuts {
     enum class Action(val key: String) {
         Close("close"), Fullscreen("fullscreen"), Float("float"), Split("split"), Scratchpad("scratchpad"),
         NextWindow("nextWindow"), NextWorkspace("nextWorkspace"), PreviousWorkspace("previousWorkspace"),
+        // The scrolling layout of umbriel: the width of the column and the strip of columns.
+        Wider("wider"), Narrower("narrower"), CycleWidth("cycleWidth"), Maximize("maximize"), Center("center"),
+        ScrollLeft("scrollLeft"), ScrollRight("scrollRight"),
     }
 
     /** The directions of focus and swap. */

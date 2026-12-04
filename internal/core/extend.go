@@ -60,6 +60,9 @@ func extendRecorder(lookPath func(string) (string, error)) (recorder, error) {
 	if err != nil {
 		return recorder{}, errNoExtendRecorder
 	}
+	if onUmbriel() {
+		return umbrielRecorder(path), nil
+	}
 	return cpuRecorder(path), nil
 }
 
@@ -192,6 +195,15 @@ func waitExtendOutput(ctx context.Context, w, h int) error {
 // A monitor that an earlier fluxd left gets the mode, and the session uses
 // it.
 func (d *Daemon) addExtendOutput(ctx context.Context, w, h int, scale float64) error {
+	if onUmbriel() {
+		d.mu.Lock()
+		d.extended = true
+		d.mu.Unlock()
+		if err := addUmbrielOutput(ctx, extendOutput, w, h, extendRate, scale); err != nil {
+			return fmt.Errorf("add the monitor %s: %w", extendOutput, err)
+		}
+		return nil
+	}
 	if _, err := exec.LookPath("hyprctl"); err != nil {
 		return errors.New("the extended screen needs Hyprland, and hyprctl is not installed")
 	}
@@ -228,6 +240,10 @@ func (d *Daemon) removeExtendOutput() {
 	if !added {
 		return
 	}
+	if onUmbriel() {
+		removeUmbrielOutput(extendOutput)
+		return
+	}
 	// The context of the session has ended, so the removal has its own.
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
@@ -239,6 +255,17 @@ func (d *Daemon) removeExtendOutput() {
 // removeLeftoverOutput removes a virtual monitor that a fluxd left when it
 // stopped without its cleanup, for example after a crash.
 func (d *Daemon) removeLeftoverOutput(ctx context.Context) {
+	if onUmbriel() {
+		if ms, err := umbrielMonitors(ctx); err == nil {
+			for _, m := range ms {
+				if m.Name == extendOutput {
+					removeUmbrielOutput(extendOutput)
+					d.logf("removed the monitor %s that an earlier fluxd left", extendOutput)
+				}
+			}
+		}
+		return
+	}
 	if _, err := exec.LookPath("hyprctl"); err != nil {
 		return
 	}

@@ -122,6 +122,19 @@ fun OmarchyPanel(d: DeviceUi, modifier: Modifier = Modifier) {
             }
         }
 
+        TileLabel("Columns · width and scroll")
+        Row(horizontalArrangement = Arrangement.spacedBy(TileGap)) {
+            ActionKey("◀ scroll", "Scroll the columns left", Modifier.weight(1f)) { send(Shortcuts.action(Shortcuts.Action.ScrollLeft)) }
+            ActionKey("− width", "Make the column narrower", Modifier.weight(1f)) { send(Shortcuts.action(Shortcuts.Action.Narrower)) }
+            ActionKey("+ width", "Make the column wider", Modifier.weight(1f)) { send(Shortcuts.action(Shortcuts.Action.Wider)) }
+            ActionKey("scroll ▶", "Scroll the columns right", Modifier.weight(1f)) { send(Shortcuts.action(Shortcuts.Action.ScrollRight)) }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(TileGap)) {
+            ActionKey("width ⟳", "Cycle the width presets", Modifier.weight(1f)) { send(Shortcuts.action(Shortcuts.Action.CycleWidth)) }
+            ActionKey("maximize", "Maximize the window", Modifier.weight(1f)) { send(Shortcuts.action(Shortcuts.Action.Maximize)) }
+            ActionKey("center", "Center the column", Modifier.weight(1f)) { send(Shortcuts.action(Shortcuts.Action.Center)) }
+        }
+
         Row(verticalAlignment = Alignment.CenterVertically) {
             TileLabel("Launch", Modifier.weight(1f))
             FluxButton("All shortcuts", { all = true }, kind = ButtonKind.Text)

@@ -174,7 +174,7 @@ flux-cli automation remove RULE_ID
 | `device.disconnected` | A paired device stays offline for the wait of the rule after its link drops. The default wait is 30 seconds. |
 | `file.received` | A received file completes. |
 | `battery.low` | Battery charge falls below the threshold while the device does not charge. |
-| `call.ringing` | The phone rings. The rule runs once for each call. |
+| `call.ringing` | The phone rings. The rule runs once for each call, and again when the number or the contact name arrives after the first ring. |
 | `call.missed` | The phone reports a missed call. |
 | `notification.received` | The phone posts a new notification that is not silent. An update of a notification does not count. A muted app does not count. |
 | `agent.blocked` | A herdr agent on this computer waits for input. |
