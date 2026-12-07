@@ -370,6 +370,12 @@ public final class ClipboardPlugin: FluxPlugin, @unchecked Sendable {
         model.offers.add(ClipboardOffer(deviceID: id, certificate: cert, content: content,
                                        expires: Date().addingTimeInterval(15 * 60)))
         scheduleOfferExpiry()
+        // A locked phone can still have a live paired link. No APNs wake is
+        // sent in that case. Never include clipboard contents in the alert.
+        if UIApplication.shared.applicationState == .background, core?.trust.get(id)?.wakeAlerts == true {
+            Notifier.shared.post(id: Notifier.clipboardOfferCategory, category: Notifier.clipboardOfferCategory,
+                                 title: "Flux", body: "Open Flux to view a clipboard item.")
+        }
     }
 
     @MainActor

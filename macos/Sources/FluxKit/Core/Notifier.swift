@@ -16,9 +16,10 @@ public final class Notifier: NSObject, UNUserNotificationCenterDelegate, @unchec
         var handler: Handler
     }
     private let categories = NIOLockedValueBox<[String: Category]>([:])
+    static let clipboardOfferCategory = "flux.clipboard.offer"
 
-    /// A remote default tap opens the app. It receives no action or payload
-    /// and cannot invoke a handler for a local, paired-link notification.
+    /// Default taps on a remote wake or a local clipboard offer open the
+    /// inbox. Neither receives a payload or invokes a paired-link action.
     @MainActor public var remoteOpened: (() -> Void)?
 
     private var center: UNUserNotificationCenter? {
@@ -134,8 +135,9 @@ public final class Notifier: NSObject, UNUserNotificationCenterDelegate, @unchec
                                        withCompletionHandler completionHandler: @escaping @Sendable () -> Void) {
         let request = response.notification.request
         let remote = request.trigger is UNPushNotificationTrigger
-        let openRemote = remote && response.actionIdentifier == UNNotificationDefaultActionIdentifier
-        if !remote {
+        let wake = remote || request.content.categoryIdentifier == Self.clipboardOfferCategory
+        let openInbox = wake && response.actionIdentifier == UNNotificationDefaultActionIdentifier
+        if !wake {
             let id = request.content.categoryIdentifier
             let handler = categories.withLockedValue { $0[id]?.handler ?? $0[Self.family(id)]?.handler }
             let text = (response as? UNTextInputNotificationResponse)?.userText
@@ -145,7 +147,7 @@ public final class Notifier: NSObject, UNUserNotificationCenterDelegate, @unchec
         // UIKit may snapshot the scene inside its completion. The async delegate
         // bridge can invoke that completion on a cooperative worker after an await.
         DispatchQueue.main.async {
-            if openRemote { self.remoteOpened?() }
+            if openInbox { self.remoteOpened?() }
             completionHandler()
         }
     }
