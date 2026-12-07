@@ -77,6 +77,7 @@ func (d *Daemon) setDevicePolicy(dev *Device, key string, value any) error {
 		return err
 	}
 	d.cfg = &cfg
+	d.restrictPushLocked(dev)
 	d.mu.Unlock()
 	d.policiesChanged()
 	return nil

@@ -101,6 +101,14 @@ func TestStreamStart(t *testing.T) {
 		}
 	}
 
+	h.mu.Lock()
+	h.results["webcam.start"] = map[string]any{"device": "p1", "name": "iPhone", "queued": true}
+	h.mu.Unlock()
+	var queued bytes.Buffer
+	if err := streamStart("webcam", []string{"start"}, "", &queued); err != nil || !strings.Contains(queued.String(), "Queued a request to start the webcam. Open Flux on iPhone to confirm") {
+		t.Fatalf("offline invitation: %q, %v", queued.String(), err)
+	}
+
 	// An unknown argument fails before a call.
 	h.mu.Lock()
 	h.calls = nil

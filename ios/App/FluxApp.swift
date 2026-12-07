@@ -118,12 +118,32 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
         UNUserNotificationCenter.current().delegate = Notifier.shared
         starter = CoreStarter()
         super.init()
+        Notifier.shared.remoteOpened = { [weak self] in
+            guard let self, case .ready(let model) = self.starter.launch else { return }
+            model.tab = .chat
+            model.chatPath = []
+            // Cold launch and background taps resume through scenePhase. A
+            // banner tap while Flux is already active gets the same search.
+            if !model.demo, model.isActive, UIApplication.shared.applicationState == .active {
+                model.core.resume()
+            }
+        }
     }
 
     func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
         ReplyLock.watch()
         starter.didFinishLaunching()
         return true
+    }
+
+    func application(_ application: UIApplication, didRegisterForRemoteNotificationsWithDeviceToken deviceToken: Data) {
+        guard case .ready(let model) = starter.launch, !model.demo else { return }
+        model.core.plugin(WakeAlerts.self)?.registered(deviceToken)
+    }
+
+    func application(_ application: UIApplication, didFailToRegisterForRemoteNotificationsWithError error: Error) {
+        guard case .ready(let model) = starter.launch, !model.demo else { return }
+        model.core.plugin(WakeAlerts.self)?.failed()
     }
 }
 

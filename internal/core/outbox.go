@@ -165,6 +165,9 @@ func (d *Daemon) queueFiles(dev *Device, paths []string) ([]*Transfer, error) {
 		d.transfers = append([]*Transfer{t}, d.transfers...)
 		ts = append(ts, t)
 	}
+	if dev.link == nil && d.pushReadyLocked(dev) {
+		d.wakePushLocked(dev)
+	}
 	d.mu.Unlock()
 	committed = true
 	d.markDirty()

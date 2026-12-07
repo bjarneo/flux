@@ -334,6 +334,11 @@ func (d *Daemon) sendConnectClipboard(l *lan.Link) {
 	d.mu.Lock()
 	text, ts, auto := d.content.lastClip, d.lastLocalClip.UnixMilli(), d.cfg.AutoClipboard
 	auto = auto && d.permittedLocked(l.DeviceID(), "clipboard")
+	// An offline copy wasn't sent to an enrolled phone. Its reconnect must
+	// not silently overwrite the pasteboard before the user can choose Copy.
+	if dev := d.devices[l.DeviceID()]; dev != nil && d.pushReadyLocked(dev) {
+		auto = false
+	}
 	d.mu.Unlock()
 	if !auto || text == "" || ts <= 0 {
 		return
@@ -541,59 +546,74 @@ func fetchAll(ctx context.Context, l *lan.Link, p *proto.Packet) ([]byte, error)
 
 // SendClipboard sends text to a device. Empty text sends the local
 // clipboard: its image, or else its text.
-func (d *Daemon) SendClipboard(dev *Device, text string) error {
+func (d *Daemon) SendClipboard(dev *Device, text string) (bool, error) {
 	if !d.permitted(dev.ID, "clipboard") {
-		return apiErr("disabled", "Clipboard access is off for this device")
+		return false, apiErr("disabled", "Clipboard access is off for this device")
 	}
 	if text == "" {
 		img, err := d.clip.GetImage()
 		if err != nil {
-			return apiErr("clipboard", "%v", err)
+			return false, apiErr("clipboard", "%v", err)
 		}
 		if img != nil {
 			return d.sendImageTo(dev, img)
 		}
 		if text, err = d.clip.Get(); err != nil || text == "" {
-			return apiErr("empty", "The clipboard is empty")
+			return false, apiErr("empty", "The clipboard is empty")
 		}
 	}
 	if err := textLimit(text); err != nil {
-		return err
+		return false, err
 	}
-	if err := d.send(dev, proto.New(proto.TypeClipboard, map[string]any{"content": text})); err != nil {
-		return err
-	}
-	d.mu.Lock()
-	d.addClipLocked(ClipEntry{Text: text, Dir: "out", Device: dev.ID, DeviceName: "this pc", Time: time.Now().Unix()})
-	d.mu.Unlock()
-	d.markDirty()
-	return nil
+	return d.sendExplicit(dev, d.explicitText(dev, proto.TypeClipboard, "content", text))
 }
 
-// sendImageTo sends a PNG image from the local clipboard to a device and
-// waits until the device has it.
-func (d *Daemon) sendImageTo(dev *Device, data []byte) error {
+// sendImageTo snapshots a manual image for just the selected destination.
+func (d *Daemon) sendImageTo(dev *Device, data []byte) (bool, error) {
 	d.mu.Lock()
-	l := dev.link
+	l, ios := dev.link, dev.App == "ios"
 	var err error
 	switch {
-	case l == nil:
-		err = offline(dev)
+	case !d.permittedLocked(dev.ID, "clipboard"):
+		err = apiErr("disabled", "Clipboard access is off for this device")
 	case !dev.Paired:
 		err = apiErr("not_paired", "%s is not paired", dev.Name)
+	case l == nil:
+		if d.pushReadyLocked(dev) {
+			err = d.deferPushImageLocked(dev, data, time.Now().Add(pushLifetime))
+			d.mu.Unlock()
+			return err == nil, err
+		}
+		err = offline(dev)
 	case !dev.accepts(proto.TypeFluxClipboardImage):
 		err = apiErr("unsupported", "%s does not accept clipboard images. Flux for Android accepts them while Sync clipboard is on", dev.Name)
 	}
 	d.mu.Unlock()
 	if err != nil {
-		return err
+		return false, err
 	}
 	ctx, cancel := d.newClipSend()
 	defer cancel()
-	if err := sendClipImage(ctx, l, data, desktop.ImageType); err != nil {
-		return err
+	if ios {
+		err = sendExplicitClipImage(ctx, l, data)
+	} else {
+		err = sendClipImage(ctx, l, data, desktop.ImageType)
 	}
-	return d.addClipImage(ClipEntry{Dir: "out", Device: dev.ID, DeviceName: "this pc", Time: time.Now().Unix()}, data, desktop.ImageType)
+	if err != nil {
+		return false, err
+	}
+	return false, d.recordExplicitImage(dev, data)
+}
+
+func sendExplicitClipImage(ctx context.Context, l *lan.Link, data []byte) error {
+	p := proto.New(proto.TypeFluxClipboardImage, map[string]any{"mime": desktop.ImageType, "manual": true})
+	return l.SendWithPayload(ctx, p, bytes.NewReader(data), int64(len(data)), nil)
+}
+
+func (d *Daemon) recordExplicitImage(dev *Device, data []byte) error {
+	return d.addClipImageIf(ClipEntry{Dir: "out", Device: dev.ID, DeviceName: "this pc", Time: time.Now().Unix()}, data, desktop.ImageType, func() bool {
+		return dev.Paired
+	})
 }
 
 // CopyClip puts the full text or the image of a history entry on the local

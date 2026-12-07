@@ -34,7 +34,8 @@ Item {
   // The device can start its camera and its microphone when this computer
   // asks. The device asks its user first. An earlier fluxd or app does not
   // list streamrequest.
-  readonly property bool canAsk: online && !!dev.paired && Array.isArray(dev.plugins) && dev.plugins.indexOf("streamrequest") >= 0
+  readonly property bool canAsk: !!dev && !!dev.paired && (online || !!dev.pushReady)
+    && Array.isArray(dev.plugins) && dev.plugins.indexOf("streamrequest") >= 0
   // The device can also play the audio of this computer when this computer
   // asks. An earlier fluxd or app does not list speaker.
   readonly property bool canAskSpeaker: canAsk && dev.plugins.indexOf("speaker") >= 0

@@ -158,7 +158,7 @@ func (l *Link) pushPayload(ctx context.Context, p *proto.Packet, r io.Reader, si
 	id := l.NewTunnelID()
 	p.PayloadSize = size
 	p.PayloadTransferInfo = &proto.TransferInfo{Tunnel: id}
-	if err := l.Send(p); err != nil {
+	if err := l.SendContext(ctx, p); err != nil {
 		l.CancelTunnel(id)
 		return err
 	}

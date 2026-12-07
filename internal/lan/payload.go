@@ -50,7 +50,7 @@ func (l *Link) SendWithPayload(ctx context.Context, p *proto.Packet, r io.Reader
 	defer ln.Close()
 	p.PayloadSize = size
 	p.PayloadTransferInfo = &proto.TransferInfo{Port: port}
-	if err := l.Send(p); err != nil {
+	if err := l.SendContext(ctx, p); err != nil {
 		return err
 	}
 	tc, err := l.acceptPayload(ctx, ln)

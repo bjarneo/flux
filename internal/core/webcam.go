@@ -380,8 +380,12 @@ func (d *Daemon) endWebcam(deviceID string) {
 
 // StopWebcam stops the phone camera from this computer and tells the phone.
 func (d *Daemon) StopWebcam() error {
+	canceled := d.cancelStreamInvites("webcam")
 	s := d.takeWebcam("")
 	if s == nil {
+		if canceled {
+			return nil
+		}
 		return apiErr("not_active", "No phone camera is live")
 	}
 	_ = s.link.Send(proto.New(proto.TypeFluxWebcam, map[string]any{"state": "stop"}))

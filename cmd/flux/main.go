@@ -147,19 +147,19 @@ func main() {
 	case "ring":
 		err = call("ring", map[string]any{"device": device})
 	case "ping":
-		err = call("ping", map[string]any{"device": device, "message": strings.Join(args, " ")})
+		err = callShare("ping", map[string]any{"device": device, "message": strings.Join(args, " ")})
 	case "send":
 		err = send(device, args)
 	case "transfers":
 		err = transferCommand(args)
 	case "clip":
-		err = call("clipboard.send", map[string]any{"device": device, "text": strings.Join(args, " ")})
+		err = callShare("clipboard.send", map[string]any{"device": device, "text": strings.Join(args, " ")})
 	case "clipboard":
 		err = clipboardCommand(args)
 	case "snippets":
 		err = snippetCommand(args)
 	case "url":
-		err = call("share.url", map[string]any{"device": device, "url": need(args, "URL")})
+		err = callShare("share.url", map[string]any{"device": device, "url": need(args, "URL")})
 	case "sms":
 		if len(args) < 2 {
 			fail("Usage: flux-cli sms NUMBER TEXT...")
@@ -296,6 +296,19 @@ func dial() (*ipc.Client, error) {
 }
 
 func call(method string, params any) error { return callInto(method, params, nil) }
+
+func callShare(method string, params any) error {
+	var result struct {
+		Queued bool `json:"queued"`
+	}
+	if err := callInto(method, params, &result); err != nil {
+		return err
+	}
+	if result.Queued {
+		fmt.Fprintln(os.Stderr, "Queued on this computer until the device reconnects")
+	}
+	return nil
+}
 
 // callInto runs a method of fluxd and decodes the result into result. It
 // replaces the control characters in the strings of the result and of an

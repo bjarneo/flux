@@ -31,7 +31,7 @@ struct SettingsView: View {
                 }
                 Toggle("Flux is on", isOn: Binding(
                     get: { model.state.enabled },
-                    set: { model.core.enabled = $0 }
+                    set: model.setEnabled
                 ))
                 // Flux starts the network when it turns on. The demo uses no network.
                 .disabled(model.demo)

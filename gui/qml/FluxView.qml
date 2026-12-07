@@ -115,6 +115,7 @@ Item {
     return paired.length > 0 ? paired[0] : null
   }
   readonly property bool devOnline: !!dev && !!dev.online
+  readonly property bool canReachInbox: devOnline || (!!dev && !!dev.pushReady)
   readonly property string devName: dev ? (dev.name || "device") : "device"
   // A string, so that the tabs change only when the type changes.
   readonly property string devType: dev ? (dev.type || "") : ""
@@ -195,11 +196,14 @@ Item {
 
   function sendClipboard() {
     if (!dev) return
-    if (!dev.online) {
+    if (!canReachInbox) {
       toast(devName + " is offline")
       return
     }
-    call("clipboard.send", { device: dev.id }, function () { toast("Clipboard sent to " + root.devName) })
+    var name = devName
+    call("clipboard.send", { device: dev.id }, function (result) {
+      toast(result && result.queued ? "Clipboard waiting for " + name : "Clipboard sent to " + name)
+    })
   }
 
   // Opens Chat and puts the cursor in its draft. An empty draft gets the
@@ -207,7 +211,7 @@ Item {
   // the link in a notification on the device.
   function openLink() {
     if (!dev) return
-    if (!dev.online) {
+    if (!canReachInbox) {
       toast(devName + " is offline")
       return
     }
@@ -931,7 +935,8 @@ Item {
           id: offlineLine
           width: parent.width
           visible: !!root.dev && !root.dev.online
-          text: root.dev ? root.devName + " is offline. Last seen " + Fmt.lastSeen(root.dev.lastSeen) + "." : ""
+          text: !root.dev ? "" : root.dev.pushReady ? root.devName + " is offline. Send an item to notify it."
+            : root.devName + " is offline. Last seen " + Fmt.lastSeen(root.dev.lastSeen) + "."
           color: Theme.dim
           wrapMode: Text.Wrap
         }

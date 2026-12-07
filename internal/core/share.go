@@ -818,31 +818,24 @@ func (d *Daemon) sendFile(l *lan.Link, t *Transfer, path string, info os.FileInf
 // ShareText sends text or a URL to a device. The key is "text" or "url". A
 // text above maxSentText returns an error. A URL must be an http or https
 // URL with a host, because the device opens only such a URL.
-func (d *Daemon) ShareText(dev *Device, key, value string) error {
+func (d *Daemon) ShareText(dev *Device, key, value string) (bool, error) {
 	if err := textLimit(value); err != nil {
-		return err
+		return false, err
 	}
 	if key == "url" {
 		u, ok := webURL(value)
 		if !ok {
-			return apiErr("bad_params", "Give an http or https URL with a host")
+			return false, apiErr("bad_params", "Give an http or https URL with a host")
 		}
-		value = u
+		return d.sendExplicit(dev, proto.New(proto.TypeShare, map[string]any{"url": u}))
 	}
-	if err := d.send(dev, proto.New(proto.TypeShare, map[string]any{key: value})); err != nil {
-		return err
+	if key != "text" || value == "" {
+		return false, apiErr("bad_params", "Give text to share")
 	}
-	// The history shows what this computer shared, so that the chat of the
-	// Flux window shows it too.
-	source := "share"
-	if key == "url" {
-		source = "link"
+	if !d.permitted(dev.ID, "clipboard") {
+		return false, apiErr("disabled", "Clipboard access is off for this device")
 	}
-	d.mu.Lock()
-	d.addClipLocked(ClipEntry{Text: value, Dir: "out", Device: dev.ID, DeviceName: "this pc", Source: source, Time: time.Now().Unix()})
-	d.mu.Unlock()
-	d.markDirty()
-	return nil
+	return d.sendExplicit(dev, d.explicitText(dev, proto.TypeShare, "text", value))
 }
 
 // logLink adds a web link from a device to the clipboard history. The link

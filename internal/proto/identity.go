@@ -109,6 +109,9 @@ const (
 	// requests. The phone sends its key and the signatures. docs/ssh.md
 	// describes the body.
 	TypeFluxSSH = "flux.ssh"
+	// TypeFluxPushRegister is an iPhone's opt-in for generic wake alerts.
+	// It is accepted only on the current pinned, paired TLS link.
+	TypeFluxPushRegister = "flux.push.register"
 )
 
 // Packet types of the audio outputs of this computer.
@@ -137,6 +140,7 @@ var Incoming = []string{
 	TypeFluxDesktop, TypeFluxShortcuts, TypeFluxTransfer,
 	TypeFluxAudioRequest,
 	TypeFluxSSH,
+	TypeFluxPushRegister,
 }
 
 // Outgoing lists the packet types that Flux sends.

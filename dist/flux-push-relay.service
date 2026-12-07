@@ -1,0 +1,36 @@
+[Unit]
+Description=Flux private APNs wake relay
+After=network.target
+
+[Service]
+Type=exec
+DynamicUser=yes
+EnvironmentFile=/etc/flux-push-relay/relay.conf
+Environment=GODEBUG=http2debug=0
+LoadCredential=apns-key:/etc/flux-push-relay/apns.p8
+LoadCredential=bearer:/etc/flux-push-relay/bearer
+LoadCredential=tls-key:/etc/flux-push-relay/tls.key
+LoadCredential=tls-cert:/etc/flux-push-relay/tls-chain.pem
+RuntimeDirectory=flux-push-relay
+RuntimeDirectoryMode=0700
+ExecStartPre=/usr/bin/install -m 0400 %d/apns-key %t/flux-push-relay/apns-key
+ExecStartPre=/usr/bin/install -m 0400 %d/bearer %t/flux-push-relay/bearer
+ExecStartPre=/usr/bin/install -m 0400 %d/tls-key %t/flux-push-relay/tls-key
+ExecStart=/usr/local/bin/flux-push-relay -listen ${LISTEN} -environment ${APNS_ENVIRONMENT} -team-id ${APNS_TEAM_ID} -key-id ${APNS_KEY_ID} -apns-key-file %t/flux-push-relay/apns-key -bearer-file %t/flux-push-relay/bearer -tls-key-file %t/flux-push-relay/tls-key -tls-cert-file %d/tls-cert
+Restart=on-failure
+RestartSec=10s
+UMask=0077
+LimitCORE=0
+NoNewPrivileges=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+CapabilityBoundingSet=
+
+[Install]
+WantedBy=multi-user.target

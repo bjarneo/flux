@@ -9,9 +9,11 @@ public struct TrustedDevice: Codable, Sendable, Equatable {
     public var certificate: String
     public var lastIp: String = ""
     public var isFlux: Bool = false
+    /// Consent on this pairing; absent on older pairings and off by default.
+    public var wakeAlerts: Bool = false
 
     private enum CodingKeys: String, CodingKey {
-        case id, name, type, certificate, lastIp, isFlux
+        case id, name, type, certificate, lastIp, isFlux, wakeAlerts
     }
 
     public var certificateDER: [UInt8]? { Data(base64Encoded: certificate).map(Array.init) }
@@ -28,6 +30,7 @@ extension TrustedDevice {
         certificate = try c.decode(String.self, forKey: .certificate)
         lastIp = try c.decodeIfPresent(String.self, forKey: .lastIp) ?? ""
         isFlux = try c.decodeIfPresent(Bool.self, forKey: .isFlux) ?? false
+        wakeAlerts = try c.decodeIfPresent(Bool.self, forKey: .wakeAlerts) ?? false
     }
 }
 

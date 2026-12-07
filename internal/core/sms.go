@@ -297,6 +297,11 @@ func (d *Daemon) SendSms(dev *Device, addresses []string, body string) error {
 		return apiErr("bad_params", "The message has %d characters. Send at most %d", n, maxSmsSend)
 	}
 	d.mu.Lock()
+	if dev.App == "ios" {
+		name := dev.Name
+		d.mu.Unlock()
+		return apiErr("not_supported", "%s does not support sending SMS", name)
+	}
 	sub := conversationSim(dev.conversations, clean)
 	d.mu.Unlock()
 	if len(list) > 1 {

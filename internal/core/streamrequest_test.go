@@ -4,6 +4,8 @@ import (
 	"context"
 	"io"
 	"log"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
@@ -30,6 +32,36 @@ func requestDaemon(t *testing.T) (*Daemon, *Device, *lan.Link, chan *proto.Packe
 	dev := &Device{ID: phoneID, Name: "Pixel 8", Paired: true, link: onDesk, Incoming: []string{proto.TypeFluxStreamRequest}}
 	d.devices[phoneID] = dev
 	return d, dev, onDesk, packets(onPhone)
+}
+
+// invitePhone starts offline, with an opted-in iPhone; the TLS pair is
+// available to install as its next link.
+func invitePhone(t *testing.T, relayStatus int) (*Daemon, *Device, *lan.Link, chan *proto.Packet) {
+	t.Helper()
+	d, dev, l, ch := requestDaemon(t)
+	relay := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(relayStatus)
+	}))
+	t.Cleanup(relay.Close)
+	dev.link, dev.App = nil, "ios"
+	dev.push.registration = config.PushRegistration{Token: "ab"}
+	d.pushRelay = &pushRelay{url: relay.URL, bearer: "test", client: relay.Client()}
+	t.Setenv("XDG_DATA_HOME", t.TempDir())
+	trust, err := config.LoadTrust()
+	if err != nil {
+		t.Fatal(err)
+	}
+	d.trust = trust
+	return d, dev, l, ch
+}
+
+func reconnectInvites(d *Daemon, dev *Device, l *lan.Link) {
+	d.mu.Lock()
+	dev.push.onLinkChanged()
+	dev.link, dev.push.confirmed, dev.push.draining = l, l, l
+	d.mu.Unlock()
+	d.flushPushApproval(dev, l)
+	d.drainPush(dev, l)
 }
 
 // nextRequest returns the kind of the next flux.stream.request on ch. A
@@ -249,5 +281,96 @@ func TestStreamRequestPlugin(t *testing.T) {
 	dev.Incoming = []string{proto.TypeFluxWebcam, proto.TypeFluxMic}
 	if strings.Contains(strings.Join(dev.plugins(), " "), "streamrequest") {
 		t.Fatalf("plugins %v", dev.plugins())
+	}
+}
+
+func TestOfflineStreamInvitations(t *testing.T) {
+	d, dev, l, ch := invitePhone(t, http.StatusNoContent)
+	// An iPhone does not advertise flux.speaker.
+	if err := d.RequestSpeaker(dev.ID); errCode(err) != "not_supported" {
+		t.Fatalf("unsupported speaker: %v", err)
+	}
+	res, err := d.Call(context.Background(), "webcam.start", nil)
+	if err != nil || res.(map[string]any)["queued"] != true {
+		t.Fatalf("offline invitation must not claim delivery: %v, %v", res, err)
+	}
+	if err := d.RequestMic(dev.ID); err != nil {
+		t.Fatal(err)
+	}
+	// Stop withdraws only its own invitation and succeeds before there
+	// is a live session. The mic still needs a fresh tap on the phone.
+	if err := d.StopWebcam(); err != nil {
+		t.Fatal(err)
+	}
+	if err := d.StopWebcam(); errCode(err) != "not_active" {
+		t.Fatalf("already withdrawn: %v", err)
+	}
+	reconnectInvites(d, dev, l)
+	if kind := nextRequest(t, ch); kind != "mic" {
+		t.Fatalf("got %q instead of the remaining mic invitation", kind)
+	}
+	noRequest(t, l, ch, "reconnect")
+	if d.mic != nil || d.webcam != nil || d.speaker != nil {
+		t.Fatal("reconnect started a session without a tap")
+	}
+}
+
+func TestOfflineStreamInvitationsRecheck(t *testing.T) {
+	for _, reason := range []string{"expired", "unsupported", "active", "unpaired", "headless"} {
+		t.Run(reason, func(t *testing.T) {
+			d, dev, l, ch := invitePhone(t, http.StatusNoContent)
+			if err := d.RequestMic(""); err != nil {
+				t.Fatal(err)
+			}
+			d.mu.Lock()
+			switch reason {
+			case "expired":
+				dev.push.queue[0].expires = time.Now().Add(-time.Second)
+			case "unsupported":
+				dev.Incoming = nil
+			case "active":
+				d.mic = &micSession{dev: dev}
+			case "headless":
+				d.opts.Headless = true
+			}
+			d.mu.Unlock()
+			if reason == "unpaired" {
+				if err := d.Unpair(dev); err != nil {
+					t.Fatal(err)
+				}
+			}
+			reconnectInvites(d, dev, l)
+			noRequest(t, l, ch, reason)
+		})
+	}
+}
+
+func TestOfflineStreamInvitationOrder(t *testing.T) {
+	d, dev, l, ch := invitePhone(t, http.StatusNoContent)
+	if err := d.RequestWebcam(""); err != nil {
+		t.Fatal(err)
+	}
+	if err := d.RequestMic(""); err != nil {
+		t.Fatal(err)
+	}
+	reconnectInvites(d, dev, l)
+	for _, want := range []string{"webcam", "mic"} {
+		if got := nextRequest(t, ch); got != want {
+			t.Fatalf("got %q, want %q", got, want)
+		}
+	}
+	noRequest(t, l, ch, "ordered invites")
+}
+
+func TestChooseLiveStreamBeforeWakingPhone(t *testing.T) {
+	d, _, l, ch := invitePhone(t, http.StatusNoContent)
+	d.devices["live"] = &Device{ID: "live", Name: "Online phone", Paired: true, link: l, Incoming: []string{proto.TypeFluxStreamRequest}}
+	res, err := d.Call(context.Background(), "mic.start", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := res.(map[string]any)
+	if m["device"] != "live" || m["queued"] == true || nextRequest(t, ch) != "mic" {
+		t.Fatalf("the online device did not get the prompt: %v", res)
 	}
 }

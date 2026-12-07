@@ -7,7 +7,7 @@ import SwiftUI
 enum PluginRegistry {
     @MainActor
     static func make() -> [FluxPlugin] {
-        [
+        var plugins: [FluxPlugin] = [
             PingPlugin(),
             SharePlugin(),
             ClipboardPlugin(images: true),
@@ -28,6 +28,8 @@ enum PluginRegistry {
             ThemePlugin(),
             StreamRequestPlugin(),
         ]
+        if WakeAlerts.supported { plugins.append(WakeAlerts()) }
+        return plugins
     }
 }
 
@@ -181,6 +183,7 @@ enum FeatureHooks {
     /// Runs once after launch, before the network starts.
     static func didLaunch(model: AppModel) {
         ClipboardIntentBridge.model = model
+        model.core.plugin(WakeAlerts.self)?.start(model.core)
         NotificationAccess.shared.refresh()
         ShareFeature.didLaunch(model: model)
         SystemFeature.didLaunch(model: model)
@@ -203,6 +206,7 @@ enum FeatureHooks {
         // A copy that the user made in another app goes out once.
         if active { model.core.plugin(ClipboardPlugin.self)?.catchUp() }
         if active { NotificationAccess.shared.refresh() }
+        if active { model.core.plugin(WakeAlerts.self)?.refresh() }
         // A computer that connects also gets the new images, through the plugin.
         if active { model.core.plugin(CaptureWatchPlugin.self)?.catchUp() }
         // Items from the share extension go to the computers that are connected.

@@ -157,9 +157,22 @@ final class AppModel {
         core.cancelPair(d.id)
     }
 
+    func setEnabled(_ on: Bool) {
+        if !on, let wake = core.plugin(WakeAlerts.self) {
+            // Revoke on live paired links before they close. Unregistering
+            // with Apple also covers computers that are currently offline.
+            wake.stopRegistration()
+            wake.syncConnected()
+        }
+        core.enabled = on
+    }
+
     /// Unpairs the computer. This iPhone also deletes its approval key for
     /// the computer, so that a new pairing needs a new enrollment.
     func unpair(_ id: String) {
+        if let wake = core.plugin(WakeAlerts.self), wake.enabledIds.contains(id) {
+            wake.setEnabled(false, for: id)
+        }
         core.unpair(id)
         core.plugin(ApprovePlugin.self)?.removeKey(id)
     }
@@ -309,6 +322,7 @@ final class AppModel {
         }
         let old = state
         state = s
+        if s.enabled != old.enabled { core.plugin(WakeAlerts.self)?.refresh() }
         for d in s.devices where d.pairState != .incoming { Notifier.shared.remove(id: "pair-\(d.id)") }
         for d in s.devices where d.paired && !d.online && old.devices.contains(where: { $0.id == d.id && $0.online }) {
             wentOffline[d.id] = Date()

@@ -153,6 +153,12 @@ public final class SharePlugin: FluxPlugin, @unchecked Sendable {
         let from = device.name
         switch request {
         case .text(let text):
+            #if os(iOS)
+            if packet.bool("manual") == true {
+                core.plugin(ClipboardPlugin.self)?.offerText(text, from: device)
+                return
+            }
+            #endif
             core.plugin(ClipboardPlugin.self)?.putFromComputer(text, from: device.id)
             core.toast("Text from \(from) is on the clipboard")
         case .url(let web):

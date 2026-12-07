@@ -29,13 +29,14 @@ import (
 
 // Daemon is the running fluxd state.
 type Daemon struct {
-	mu      sync.Mutex
-	cfg     *config.Config
-	trust   *config.TrustStore
-	cert    tls.Certificate
-	selfID  string
-	lan     *lan.Provider
-	devices map[string]*Device
+	mu        sync.Mutex
+	cfg       *config.Config
+	trust     *config.TrustStore
+	cert      tls.Certificate
+	selfID    string
+	lan       *lan.Provider
+	devices   map[string]*Device
+	pushRelay *pushRelay
 
 	clipboard     []ClipEntry
 	snippets      []ClipEntry
@@ -317,6 +318,10 @@ func New(ctx context.Context, logger *log.Logger, opts Options) (*Daemon, error)
 		dndWake:          make(chan struct{}, 1),
 		releaseWake:      make(chan struct{}, 1),
 		automationQ:      make(chan automationEvent, 128),
+	}
+	d.pushRelay, err = loadPushRelay()
+	if err != nil {
+		d.logf("push alerts disabled: %v", err)
 	}
 	d.ready = make(chan struct{})
 	if exe, err := os.Executable(); err == nil {
@@ -930,6 +935,7 @@ func (d *Daemon) onLink(l *lan.Link) {
 		note = dev.pairLinkEndedLocked()
 	}
 	dev.link = l
+	dev.push.onLinkChanged()
 	dev.ignored = 0
 	dev.setIdentity(l.Identity)
 	dev.IP = l.IP()
@@ -1070,6 +1076,7 @@ func (d *Daemon) receive(dev *Device, l *lan.Link) {
 	current := dev.link == l
 	if current {
 		dev.link = nil
+		dev.push.onLinkChanged()
 		dev.LastSeen = time.Now()
 	}
 	var note uint32

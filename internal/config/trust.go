@@ -28,6 +28,16 @@ type TrustedDevice struct {
 	// example the Tailscale name of the phone. fluxd tries them after
 	// LastIP while the device is offline.
 	Addresses []string `json:"addresses,omitempty"`
+	// Push is private enrollment material, stored with the certificate in
+	// the 0600 trust store. Never include it in logs, IPC or discovery.
+	Push *PushRegistration `json:"push,omitempty"`
+}
+
+type PushRegistration struct {
+	Token      string   `json:"token"`
+	Incoming   []string `json:"incoming,omitempty"`
+	AgentInput bool     `json:"agentInput,omitempty"`
+	AgentDone  bool     `json:"agentDone,omitempty"`
 }
 
 // TrustStore is the list of paired devices in devices.json.

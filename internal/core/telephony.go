@@ -213,24 +213,24 @@ func callDetail(b callBody, phone string) string {
 
 // SendNotification shows a notification on a device. The device shows the
 // name of this computer as the app name.
-func (d *Daemon) SendNotification(dev *Device, title, body string) error {
+func (d *Daemon) SendNotification(dev *Device, title, body string) (bool, error) {
 	title = strings.TrimSpace(title)
 	body = strings.TrimSpace(body)
 	if title == "" {
-		return apiErr("bad_params", "title is empty")
+		return false, apiErr("bad_params", "title is empty")
 	}
 	d.mu.Lock()
 	accepts, name := dev.accepts(proto.TypeNotification), dev.Name
 	d.mu.Unlock()
 	if !accepts {
-		return apiErr("not_supported", "%s does not show notifications from this computer. Update Flux for Android", name)
+		return false, apiErr("not_supported", "%s does not show notifications from this computer", name)
 	}
 	now := time.Now()
 	ticker := title
 	if body != "" {
 		ticker = title + ": " + body
 	}
-	return d.send(dev, proto.New(proto.TypeNotification, map[string]any{
+	return d.sendExplicit(dev, proto.New(proto.TypeNotification, map[string]any{
 		"id":          "flux-" + strconv.FormatInt(now.UnixNano(), 36),
 		"appName":     d.Name(),
 		"title":       title,

@@ -59,3 +59,30 @@ func TestSendQueueLimit(t *testing.T) {
 	}
 	desk.waitLog(t, "bytes wait to be sent")
 }
+
+// The previous writer may be blocked on the network. Canceling an approval
+// or revoking a pairing must release the next writer without waiting for it.
+func TestSendContextWithdrawsBlockedPacket(t *testing.T) {
+	l := &Link{writer: make(chan struct{}, 1), done: make(chan struct{})}
+	l.writer <- struct{}{}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	result := make(chan error, 1)
+	go func() { result <- l.SendContext(ctx, proto.New(proto.TypePing, nil)) }()
+	deadline := time.Now().Add(time.Second)
+	for l.queued.Load() == 0 {
+		if !time.Now().Before(deadline) {
+			t.Fatal("packet did not enter writer queue")
+		}
+		time.Sleep(time.Millisecond)
+	}
+	cancel()
+	select {
+	case err := <-result:
+		if !errors.Is(err, context.Canceled) || l.queued.Load() != 0 {
+			t.Fatal("cancelled packet stayed in writer queue")
+		}
+	case <-time.After(time.Second):
+		t.Fatal("withdrawal waited for the previous writer")
+	}
+}

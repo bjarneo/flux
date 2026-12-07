@@ -361,8 +361,12 @@ func (d *Daemon) endMic(deviceID string) {
 
 // StopMic stops the phone microphone from this computer and tells the phone.
 func (d *Daemon) StopMic() error {
+	canceled := d.cancelStreamInvites("mic")
 	s := d.takeMic("")
 	if s == nil {
+		if canceled {
+			return nil
+		}
 		return apiErr("not_active", "No phone microphone is live")
 	}
 	_ = s.link.Send(proto.New(proto.TypeFluxMic, map[string]any{"state": "stop"}))

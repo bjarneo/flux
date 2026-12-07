@@ -232,7 +232,9 @@ struct AgentSettings: View {
             @Bindable var herdr = plugin.model
             Section {
                 Toggle("Agent needs input", isOn: $herdr.inputAlerts)
+                    .onChange(of: herdr.inputAlerts) { model.core.plugin(WakeAlerts.self)?.syncConnected() }
                 Toggle("Agent finished", isOn: $herdr.doneAlerts)
+                    .onChange(of: herdr.doneAlerts) { model.core.plugin(WakeAlerts.self)?.syncConnected() }
             } header: {
                 Text("Agents")
             } footer: {

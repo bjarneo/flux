@@ -16,6 +16,11 @@ public final class Notifier: NSObject, UNUserNotificationCenterDelegate, @unchec
         var handler: Handler
     }
     private let categories = NIOLockedValueBox<[String: Category]>([:])
+    static let clipboardOfferCategory = "flux.clipboard.offer"
+
+    /// Default taps on a remote wake or a local clipboard offer open the
+    /// inbox. Neither receives a payload or invokes a paired-link action.
+    @MainActor public var remoteOpened: (() -> Void)?
 
     private var center: UNUserNotificationCenter? {
         // UNUserNotificationCenter needs an app bundle. The xctest tool has
@@ -126,11 +131,24 @@ public final class Notifier: NSObject, UNUserNotificationCenterDelegate, @unchec
         [.banner, .list, .sound]
     }
 
-    public func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
+    public func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse,
+                                       withCompletionHandler completionHandler: @escaping @Sendable () -> Void) {
         let request = response.notification.request
-        let id = request.content.categoryIdentifier
-        let handler = categories.withLockedValue { $0[id]?.handler ?? $0[Self.family(id)]?.handler }
-        let text = (response as? UNTextInputNotificationResponse)?.userText
-        handler?(response.actionIdentifier, request.content.userInfo, text)
+        let remote = request.trigger is UNPushNotificationTrigger
+        let wake = remote || request.content.categoryIdentifier == Self.clipboardOfferCategory
+        let openInbox = wake && response.actionIdentifier == UNNotificationDefaultActionIdentifier
+        if !wake {
+            let id = request.content.categoryIdentifier
+            let handler = categories.withLockedValue { $0[id]?.handler ?? $0[Self.family(id)]?.handler }
+            let text = (response as? UNTextInputNotificationResponse)?.userText
+            handler?(response.actionIdentifier, request.content.userInfo, text)
+        }
+
+        // UIKit may snapshot the scene inside its completion. The async delegate
+        // bridge can invoke that completion on a cooperative worker after an await.
+        DispatchQueue.main.async {
+            if openInbox { self.remoteOpened?() }
+            completionHandler()
+        }
     }
 }
