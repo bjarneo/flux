@@ -232,6 +232,8 @@ func (d *Daemon) Unpair(dev *Device) error {
 // error of devices.json. The caller holds d.mu.
 func (d *Daemon) dropTrustLocked(dev *Device) ([]uint32, error) {
 	dev.Paired, dev.PairedAt, dev.badTrust = false, "", false
+	dev.push.clear()
+	d.cancelDeviceApprovalsLocked(dev)
 	dev.Addresses = nil
 	dev.seenIP, dev.seenPort = "", 0
 	dev.battery, dev.batteryLow = nil, false

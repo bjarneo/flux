@@ -2,6 +2,7 @@ package lan
 
 import (
 	"bufio"
+	"context"
 	"crypto/tls"
 	"crypto/x509"
 	"errors"
@@ -27,7 +28,7 @@ type Link struct {
 	provider *Provider
 	conn     *tls.Conn
 	reader   *bufio.Reader
-	wmu      sync.Mutex
+	writer   chan struct{}
 	once     sync.Once
 	done     chan struct{}
 	tun      tunnels
@@ -39,7 +40,7 @@ type Link struct {
 	badLogged atomic.Bool
 
 	// queued is the number of bytes of the packets in Send, which wait for
-	// wmu or which Send writes now.
+	// writer or which Send writes now.
 	queued atomic.Int64
 }
 
@@ -56,6 +57,7 @@ func newLink(p *Provider, conn *tls.Conn, reader *bufio.Reader, id proto.Identit
 	l := &Link{
 		Identity: id, Cert: cert, Addr: addr, Outgoing: outgoing, Started: time.Now(),
 		provider: p, conn: conn, reader: reader, done: make(chan struct{}),
+		writer: make(chan struct{}, 1),
 	}
 	l.maxLine.Store(maxUnpairedLine)
 	return l
@@ -118,6 +120,15 @@ func (l *Link) LocalAddr() net.Addr { return l.conn.LocalAddr() }
 // It closes the link when more than maxSendQueue bytes wait in Send. A
 // packet that nothing waits before always goes, also when it is larger.
 func (l *Link) Send(p *proto.Packet) error {
+	return l.SendContext(context.Background(), p)
+}
+
+// SendContext can withdraw a packet waiting behind a slow writer. Once a
+// write begins it cannot be recalled; the shorter deadline bounds it.
+func (l *Link) SendContext(ctx context.Context, p *proto.Packet) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	line, err := p.Marshal()
 	if err != nil {
 		return err
@@ -130,14 +141,31 @@ func (l *Link) Send(p *proto.Packet) error {
 		return errSendQueueFull
 	}
 	defer l.queued.Add(-n)
-	l.wmu.Lock()
-	defer l.wmu.Unlock()
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-l.done:
+		return net.ErrClosed
+	case l.writer <- struct{}{}:
+	}
+	defer func() { <-l.writer }()
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	select {
 	case <-l.done:
 		return net.ErrClosed
 	default:
 	}
-	_ = l.conn.SetWriteDeadline(time.Now().Add(30 * time.Second))
+	now := time.Now()
+	deadline := now.Add(30 * time.Second)
+	if end, ok := ctx.Deadline(); ok && end.Before(deadline) {
+		if !now.Before(end) {
+			return context.DeadlineExceeded
+		}
+		deadline = end
+	}
+	_ = l.conn.SetWriteDeadline(deadline)
 	if _, err := l.conn.Write(line); err != nil {
 		l.Close()
 		return err

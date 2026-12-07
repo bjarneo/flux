@@ -14,6 +14,7 @@ import (
 
 	"flux/internal/config"
 	"flux/internal/herdr"
+	"flux/internal/proto"
 )
 
 type automationEvent struct {
@@ -222,7 +223,7 @@ func (d *Daemon) watchDisconnect(dev *Device) {
 
 // agentEventsLocked returns the automation events of the change from the
 // agents that fluxd knows to the agents in live. A new agent that blocks
-// counts too. agent.done waits agentDoneWait, see emitAgentDone.
+// counts too. agent.done waits agentDoneWait, see scheduleAgentDoneLocked.
 func (d *Daemon) agentEventsLocked(live []HerdrAgent) (blocked, done []HerdrAgent) {
 	for _, a := range live {
 		old := d.herdrStatusLocked(a.Pane)
@@ -244,16 +245,47 @@ func agentEvent(kind string, a HerdrAgent) automationEvent {
 	}}
 }
 
-// emitAgentDone runs the agent.done rules for a when its agent is still
-// done or idle after agentDoneWait.
-func (d *Daemon) emitAgentDone(a HerdrAgent) {
-	time.AfterFunc(agentDoneWait, func() {
-		d.mu.Lock()
-		status := d.herdrStatusLocked(a.Pane)
-		d.mu.Unlock()
-		if status == herdr.StatusDone || status == herdr.StatusIdle {
-			a.Status = status
-			d.emitAutomation(agentEvent("agent.done", a))
+// herdrAlertEnabledLocked uses the same read policy as the state packet.
+// Connected phones already choose and deliver their own local notification.
+func (d *Daemon) herdrAlertEnabledLocked(dev *Device, completion bool) bool {
+	if !d.cfg.Herdr || dev.link != nil || !dev.accepts(proto.TypeFluxHerdr) ||
+		!d.permittedLocked(dev.ID, "herdr") || !d.pushReadyLocked(dev) {
+		return false
+	}
+	input, done := d.herdrPushAlertsLocked(dev)
+	return (!completion && input) || (completion && done)
+}
+
+func herdrReady(status string) bool { return status == herdr.StatusDone || status == herdr.StatusIdle }
+
+// scheduleAgentDoneLocked shares the completion hold with automation. Going
+// back to work cancels the hold, even if the pane finishes again immediately.
+func (d *Daemon) scheduleAgentDoneLocked(a HerdrAgent) {
+	var phones []*Device
+	for _, dev := range d.devices {
+		if d.herdrAlertEnabledLocked(dev, true) {
+			phones = append(phones, dev)
 		}
+	}
+	if d.herdrJobs.finishing == nil {
+		d.herdrJobs.finishing = make(map[string]*time.Timer)
+	}
+	var timer *time.Timer
+	timer = time.AfterFunc(agentDoneWait, func() {
+		d.mu.Lock()
+		if d.herdrJobs.finishing[a.Pane] != timer {
+			d.mu.Unlock()
+			return
+		}
+		delete(d.herdrJobs.finishing, a.Pane)
+		a.Status = d.herdrStatusLocked(a.Pane)
+		for _, dev := range phones {
+			if d.devices[dev.ID] == dev && d.herdrAlertEnabledLocked(dev, true) {
+				d.wakePushLocked(dev)
+			}
+		}
+		d.mu.Unlock()
+		d.emitAutomation(agentEvent("agent.done", a))
 	})
+	d.herdrJobs.finishing[a.Pane] = timer
 }

@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"flux/internal/approve"
+	"flux/internal/lan"
 	"flux/internal/proto"
 )
 
@@ -57,6 +58,67 @@ type approval struct {
 	deadline time.Time
 	done     chan struct{}
 	result   *approvalResult
+
+	ctx        context.Context
+	challenge  *approve.Request // only while an offline request awaits its first delivery
+	expiry     *time.Timer
+	link       *lan.Link // bound once, when the request is claimed for delivery
+	sent       chan struct{}
+	written    bool               // read only after sent closes
+	cancelSend context.CancelFunc // interrupts a claimed offline request waiting on the TLS writer
+}
+
+func (a *approval) bind(l *lan.Link) {
+	a.link, a.sent = l, make(chan struct{})
+}
+
+func (a *approval) send(ctx context.Context, p *proto.Packet) error {
+	defer close(a.sent)
+	// This also bounds ordinary live requests and enrollment if another
+	// write on the link is slow. A reconnect already has this deadline.
+	if end, ok := ctx.Deadline(); !ok || a.deadline.Before(end) {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithDeadline(ctx, a.deadline)
+		defer cancel()
+	}
+	err := a.link.SendContext(ctx, p)
+	a.written = err == nil
+	return err
+}
+
+// cancelPhone runs after removal from the book. An invitation that never
+// left the book needs no cancel; never send a cancel to a replacement link.
+func (a *approval) cancelPhone() {
+	if a.link != nil {
+		<-a.sent
+		if !a.written {
+			return
+		}
+		_ = a.link.Send(proto.New(proto.TypeFluxApprove, map[string]any{"kind": "cancel", "id": a.id}))
+	}
+}
+
+func (a *approval) clearChallenge() {
+	a.challenge = nil
+	if a.expiry != nil {
+		a.expiry.Stop()
+		a.expiry = nil
+	}
+}
+
+func (a *approval) live() bool {
+	return a.result == nil && time.Now().Before(a.deadline) && (a.ctx == nil || a.ctx.Err() == nil)
+}
+
+func (a *approval) finish(r approvalResult) {
+	a.clearChallenge()
+	if a.cancelSend != nil {
+		a.cancelSend()
+	}
+	if a.result == nil {
+		close(a.done)
+	}
+	a.result = &r
 }
 
 // approvalBook holds the requests that wait for a phone.
@@ -79,11 +141,20 @@ func (b *approvalBook) add(a *approval) error {
 		}
 	}
 	for _, other := range b.byID {
-		if other.device == a.device && other.result == nil && time.Now().Before(other.deadline) {
+		if other.device == a.device && other.live() {
 			return apiErr("busy", "Another request waits for this phone")
 		}
 	}
 	a.done = make(chan struct{})
+	if a.challenge != nil {
+		// Even if the helper never calls wait, forget the secret at its
+		// original deadline. No request is saved or recreated.
+		a.expiry = time.AfterFunc(time.Until(a.deadline), func() {
+			b.mu.Lock()
+			a.clearChallenge()
+			b.mu.Unlock()
+		})
+	}
 	b.byID[a.id] = a
 	return nil
 }
@@ -94,7 +165,7 @@ func (b *approvalBook) pending() int {
 	defer b.mu.Unlock()
 	n := 0
 	for _, a := range b.byID {
-		if a.result == nil && time.Now().Before(a.deadline) {
+		if a.live() {
 			n++
 		}
 	}
@@ -104,11 +175,11 @@ func (b *approvalBook) pending() int {
 // deliver stores the answer of a phone. It accepts only an answer from the
 // phone that got the request, of the kind that the request expects, and
 // only once.
-func (b *approvalBook) deliver(device, id string, r approvalResult) bool {
+func (b *approvalBook) deliver(device string, l *lan.Link, id string, r approvalResult) bool {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	a := b.byID[id]
-	if a == nil || a.device != device || a.result != nil {
+	if a == nil || a.device != device || l == nil || a.link != l || !a.live() {
 		return false
 	}
 	switch r.State {
@@ -121,51 +192,58 @@ func (b *approvalBook) deliver(device, id string, r approvalResult) bool {
 			return false
 		}
 	}
-	a.result = &r
-	close(a.done)
+	a.finish(r)
 	return true
 }
 
 // wait blocks until the phone answers, the request expires, or slice ends.
-// An expired request returns expired true, and the caller cancels it on
-// the phone.
-func (b *approvalBook) wait(ctx context.Context, id string, slice time.Duration) (res approvalResult, device string, expired bool, err error) {
+// On expiry it returns the original request so its link can be notified.
+func (b *approvalBook) wait(ctx context.Context, id string, slice time.Duration) (res approvalResult, expired *approval, err error) {
 	b.mu.Lock()
 	a := b.byID[id]
 	b.mu.Unlock()
 	if a == nil {
-		return res, "", false, apiErr("not_found", "No request with ID %s", id)
+		return res, nil, apiErr("not_found", "No request with ID %s", id)
 	}
-	limit := time.Until(a.deadline)
-	pending := limit > slice
-	if pending {
-		limit = slice
-	}
-	t := time.NewTimer(max(limit, 0))
+	t := time.NewTimer(min(slice, max(time.Until(a.deadline), 0)))
 	defer t.Stop()
 	select {
 	case <-a.done:
-		b.remove(id)
-		return *a.result, a.device, false, nil
+		// Recheck under the same lock as cancellation and delivery below.
 	case <-t.C:
-		if pending {
-			return approvalResult{State: "pending"}, a.device, false, nil
-		}
-		b.remove(id)
-		return res, a.device, true, apiErr("timeout", "The phone did not answer in time")
+		// A timely response wins even if the timer fired before wait ran.
 	case <-ctx.Done():
-		return res, a.device, false, ctx.Err()
+		return res, nil, ctx.Err()
 	}
-}
-
-func (b *approvalBook) remove(id string) (device string) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	if a := b.byID[id]; a != nil {
-		device = a.device
+	if b.byID[id] != a {
+		return res, nil, apiErr("not_found", "No request with ID %s", id)
+	}
+	if a.result != nil {
+		delete(b.byID, id)
+		return *a.result, nil, nil
+	}
+	if !time.Now().Before(a.deadline) {
+		if a.cancelSend != nil {
+			a.cancelSend()
+		}
+		a.clearChallenge()
+		delete(b.byID, id)
+		return res, a, apiErr("timeout", "The phone did not answer in time")
+	}
+	return approvalResult{State: "pending"}, nil, nil
+}
+
+func (b *approvalBook) remove(id string) *approval {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	a := b.byID[id]
+	if a != nil {
+		a.finish(approvalResult{State: "failed"})
 		delete(b.byID, id)
 	}
-	return device
+	return a
 }
 
 type approveParams struct {
@@ -197,14 +275,13 @@ func (d *Daemon) approveTimeout() int {
 	return min(max(t, approveMinTimeout), approveMaxTimeout)
 }
 
-// approveDevice returns a paired and connected phone that takes flux.approve.
-func (d *Daemon) approveDevice(dev *Device) error {
-	d.mu.Lock()
-	defer d.mu.Unlock()
+// approveDeviceLocked checks the capability before creating a challenge.
+// Enrollment always needs a live link.
+func (d *Daemon) approveDeviceLocked(dev *Device, allowWake bool) error {
 	if !dev.Paired {
 		return apiErr("not_paired", "%s is not paired", dev.Name)
 	}
-	if dev.link == nil {
+	if dev.link == nil && !(allowWake && d.pushReadyLocked(dev)) {
 		return offline(dev)
 	}
 	if !dev.accepts(proto.TypeFluxApprove) {
@@ -215,6 +292,10 @@ func (d *Daemon) approveDevice(dev *Device) error {
 
 // ApproveRequest sends an approval request to the phone in the key file.
 func (d *Daemon) ApproveRequest(raw json.RawMessage) (any, error) {
+	return d.approveRequest(context.Background(), raw)
+}
+
+func (d *Daemon) approveRequest(ctx context.Context, raw json.RawMessage) (any, error) {
 	var p approveParams
 	if err := json.Unmarshal(raw, &p); err != nil {
 		return nil, apiErr("bad_params", "params: %v", err)
@@ -223,30 +304,139 @@ func (d *Daemon) ApproveRequest(raw json.RawMessage) (any, error) {
 	if _, err := req.Message(); err != nil {
 		return nil, apiErr("bad_params", "%v", err)
 	}
+	timeout := d.approveTimeout()
 	d.mu.Lock()
 	dev := d.devices[p.Device]
-	d.mu.Unlock()
+	if err := ctx.Err(); err != nil {
+		d.mu.Unlock()
+		return nil, err
+	}
 	if dev == nil {
+		d.mu.Unlock()
 		return nil, apiErr("not_found", "The phone of the key is not known to fluxd")
 	}
-	if err := d.approveDevice(dev); err != nil {
+	if err := d.approveDeviceLocked(dev, true); err != nil {
+		d.mu.Unlock()
 		return nil, err
 	}
-	timeout := d.approveTimeout()
-	a := &approval{id: newApprovalID(), kind: "request", device: dev.ID, deadline: time.Now().Add(time.Duration(timeout) * time.Second)}
+	name := dev.Name
+	now := time.Now()
+	wait := time.Duration(timeout) * time.Second
+	a := &approval{id: newApprovalID(), kind: "request", device: dev.ID, deadline: now.Add(wait), ctx: ctx}
+	if dev.link == nil {
+		// The helper took its timestamp before connecting to IPC. Do
+		// not turn a delayed/stale IPC request into a new wake deadline.
+		age := now.Sub(time.Unix(req.Time, 0))
+		if age >= wait || age < -5*time.Second {
+			d.mu.Unlock()
+			return nil, apiErr("timeout", "The approval request is no longer current")
+		}
+		a.deadline = a.deadline.Add(-max(0, age))
+		a.challenge = &req
+	} else {
+		a.bind(dev.link)
+	}
 	if err := d.approvals.add(a); err != nil {
+		d.mu.Unlock()
 		return nil, err
 	}
-	body := map[string]any{
+	if a.link == nil {
+		if !d.wakePushLocked(dev) {
+			d.approvals.remove(a.id)
+			err := offline(dev)
+			d.mu.Unlock()
+			return nil, err
+		}
+		d.mu.Unlock()
+	} else {
+		d.mu.Unlock()
+		if err := a.send(ctx, a.requestPacket(&req, timeout)); err != nil {
+			d.approvals.remove(a.id)
+			return nil, err
+		}
+	}
+	d.logf("approval: %s for %s asks %s", req.Service, req.User, name)
+	return approve.Started{ID: a.id, Timeout: timeout, Name: name}, nil
+}
+
+func (a *approval) requestPacket(req *approve.Request, timeout int) *proto.Packet {
+	return proto.New(proto.TypeFluxApprove, map[string]any{
 		"kind": "request", "id": a.id, "host": req.Host, "user": req.User, "service": req.Service,
 		"tty": req.TTY, "rhost": req.RHost, "time": req.Time, "nonce": req.Nonce, "timeout": timeout,
+	})
+}
+
+// flushPushApproval may claim an original challenge only once, on a
+// freshly opted-in link. A second reconnect never replays a sent request.
+func (d *Daemon) flushPushApproval(dev *Device, l *lan.Link) {
+	d.mu.Lock()
+	if l == nil || d.devices[dev.ID] != dev || dev.link != l || dev.push.confirmed != l || !d.pushReadyLocked(dev) {
+		d.mu.Unlock()
+		return
 	}
-	if err := d.send(dev, proto.New(proto.TypeFluxApprove, body)); err != nil {
-		d.approvals.remove(a.id)
-		return nil, err
+	b := &d.approvals
+	b.mu.Lock()
+	var send *approval
+	var packet *proto.Packet
+	var sendCtx context.Context
+	for _, a := range b.byID {
+		if a.device != dev.ID || a.challenge == nil || !a.live() {
+			continue
+		}
+		remaining := int(time.Until(a.deadline) / time.Second)
+		if remaining < 1 || !dev.accepts(proto.TypeFluxApprove) {
+			a.finish(approvalResult{State: "failed", Message: "The phone cannot take the request in time"})
+			break
+		}
+		send, packet = a, a.requestPacket(a.challenge, remaining)
+		a.clearChallenge()
+		a.bind(l)
+		sendCtx, a.cancelSend = context.WithDeadline(a.ctx, a.deadline)
+		break
 	}
-	d.logf("approval: %s for %s asks %s", req.Service, req.User, dev.Name)
-	return approve.Started{ID: a.id, Timeout: timeout, Name: dev.Name}, nil
+	b.mu.Unlock()
+	d.mu.Unlock()
+	if send != nil {
+		if err := send.send(sendCtx, packet); err != nil {
+			b.deliver(dev.ID, l, send.id, approvalResult{State: "failed", Message: "The phone disconnected"})
+		}
+		b.mu.Lock()
+		send.cancelSend()
+		send.cancelSend = nil
+		b.mu.Unlock()
+	}
+}
+
+// A failed wake must release PAM immediately, not after approve_timeout.
+// A request that already reached a paired link no longer needs a wake.
+func (d *Daemon) failPushApprovalLocked(dev *Device) {
+	b := &d.approvals
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	for _, a := range b.byID {
+		if a.device != dev.ID {
+			continue
+		}
+		if a.challenge != nil {
+			a.finish(approvalResult{State: "failed", Message: "The phone could not be reached"})
+		} else if a.cancelSend != nil && dev.push.registration.Token == "" && a.result == nil {
+			// Opt-in was revoked while the original request waited for
+			// the TLS writer. If it crossed the wire first, dismiss it.
+			a.finish(approvalResult{State: "failed", Message: "Push approval was canceled"})
+			go a.cancelPhone()
+		}
+	}
+}
+
+func (d *Daemon) cancelDeviceApprovalsLocked(dev *Device) {
+	b := &d.approvals
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	for _, a := range b.byID {
+		if a.device == dev.ID {
+			a.finish(approvalResult{State: "failed", Message: "The phone is no longer paired"})
+		}
+	}
 }
 
 // ApproveEnroll asks a phone to make a key for approvals.
@@ -263,22 +453,28 @@ func (d *Daemon) ApproveEnroll(raw json.RawMessage) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := d.approveDevice(dev); err != nil {
+	d.mu.Lock()
+	if err := d.approveDeviceLocked(dev, false); err != nil {
+		d.mu.Unlock()
 		return nil, err
 	}
 	a := &approval{id: newApprovalID(), kind: "enroll", device: dev.ID, deadline: time.Now().Add(enrollTimeout * time.Second)}
+	a.bind(dev.link)
+	name := dev.Name
 	if err := d.approvals.add(a); err != nil {
+		d.mu.Unlock()
 		return nil, err
 	}
+	d.mu.Unlock()
 	body := map[string]any{
 		"kind": "enroll", "id": a.id, "host": e.Host, "user": e.User, "time": e.Time, "nonce": e.Nonce, "timeout": enrollTimeout,
 	}
-	if err := d.send(dev, proto.New(proto.TypeFluxApprove, body)); err != nil {
+	if err := a.send(context.Background(), proto.New(proto.TypeFluxApprove, body)); err != nil {
 		d.approvals.remove(a.id)
 		return nil, err
 	}
-	d.logf("approval: enrollment for %s asks %s", e.User, dev.Name)
-	return approve.Started{ID: a.id, Device: dev.ID, Name: dev.Name, Timeout: enrollTimeout}, nil
+	d.logf("approval: enrollment for %s asks %s", e.User, name)
+	return approve.Started{ID: a.id, Device: dev.ID, Name: name, Timeout: enrollTimeout}, nil
 }
 
 // startApproval starts an approval or an enrollment. The IPC server ends
@@ -286,11 +482,13 @@ func (d *Daemon) ApproveEnroll(raw json.RawMessage) (any, error) {
 // and closes on the phone. So a helper that stops does not keep the phone
 // busy until the timeout.
 func (d *Daemon) startApproval(ctx context.Context, method string, raw json.RawMessage) (any, error) {
-	start := d.ApproveRequest
+	var res any
+	var err error
 	if method == "approve.enroll" {
-		start = d.ApproveEnroll
+		res, err = d.ApproveEnroll(raw)
+	} else {
+		res, err = d.approveRequest(ctx, raw)
 	}
-	res, err := start(raw)
 	if s, ok := res.(approve.Started); ok && err == nil {
 		d.cancelOnClose(ctx, s.ID)
 	}
@@ -306,9 +504,10 @@ func (d *Daemon) cancelOnClose(ctx context.Context, id string) {
 // ApproveWait waits for the answer of the phone. An expired request is
 // cancelled on the phone.
 func (d *Daemon) ApproveWait(ctx context.Context, id string) (any, error) {
-	res, device, expired, err := d.approvals.wait(ctx, id, waitSlice)
-	if expired {
-		d.cancelApproval(device, id)
+	res, expired, err := d.approvals.wait(ctx, id, waitSlice)
+	if expired != nil {
+		// A slow link must not hold up the local password prompt.
+		go expired.cancelPhone()
 	}
 	if err != nil {
 		return nil, err
@@ -318,25 +517,16 @@ func (d *Daemon) ApproveWait(ctx context.Context, id string) (any, error) {
 
 // ApproveCancel ends a request and closes it on the phone.
 func (d *Daemon) ApproveCancel(id string) error {
-	device := d.approvals.remove(id)
-	if device == "" {
+	a := d.approvals.remove(id)
+	if a == nil {
 		return apiErr("not_found", "No request with ID %s", id)
 	}
-	d.cancelApproval(device, id)
+	a.cancelPhone()
 	return nil
 }
 
-func (d *Daemon) cancelApproval(device, id string) {
-	d.mu.Lock()
-	dev := d.devices[device]
-	d.mu.Unlock()
-	if dev != nil {
-		_ = d.send(dev, proto.New(proto.TypeFluxApprove, map[string]any{"kind": "cancel", "id": id}))
-	}
-}
-
 // handleApprove takes the answer of a phone.
-func (d *Daemon) handleApprove(dev *Device, p *proto.Packet) {
+func (d *Daemon) handleApprove(dev *Device, l *lan.Link, p *proto.Packet) {
 	var b struct {
 		Kind      string `json:"kind"`
 		ID        string `json:"id"`
@@ -362,8 +552,12 @@ func (d *Daemon) handleApprove(dev *Device, p *proto.Packet) {
 		d.logf("approval: %s sent an answer that fluxd does not know", dev.Name)
 		return
 	}
-	if !d.approvals.deliver(dev.ID, b.ID, r) {
-		d.logf("approval: %s answered a request that does not wait", dev.Name)
+	d.mu.Lock()
+	name := dev.Name
+	accepted := dev.Paired && dev.link == l && d.devices[dev.ID] == dev && d.approvals.deliver(dev.ID, l, b.ID, r)
+	d.mu.Unlock()
+	if !accepted {
+		d.logf("approval: %s answered a request that does not wait", name)
 	}
 }
 

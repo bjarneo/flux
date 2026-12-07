@@ -17,6 +17,10 @@ public final class Notifier: NSObject, UNUserNotificationCenterDelegate, @unchec
     }
     private let categories = NIOLockedValueBox<[String: Category]>([:])
 
+    /// A remote default tap opens the app. It receives no action or payload
+    /// and cannot invoke a handler for a local, paired-link notification.
+    @MainActor public var remoteOpened: (() -> Void)?
+
     private var center: UNUserNotificationCenter? {
         // UNUserNotificationCenter needs an app bundle. The xctest tool has
         // a bundle identifier but is no app, and the center raises there.
@@ -126,11 +130,23 @@ public final class Notifier: NSObject, UNUserNotificationCenterDelegate, @unchec
         [.banner, .list, .sound]
     }
 
-    public func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
+    public func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse,
+                                       withCompletionHandler completionHandler: @escaping @Sendable () -> Void) {
         let request = response.notification.request
-        let id = request.content.categoryIdentifier
-        let handler = categories.withLockedValue { $0[id]?.handler ?? $0[Self.family(id)]?.handler }
-        let text = (response as? UNTextInputNotificationResponse)?.userText
-        handler?(response.actionIdentifier, request.content.userInfo, text)
+        let remote = request.trigger is UNPushNotificationTrigger
+        let openRemote = remote && response.actionIdentifier == UNNotificationDefaultActionIdentifier
+        if !remote {
+            let id = request.content.categoryIdentifier
+            let handler = categories.withLockedValue { $0[id]?.handler ?? $0[Self.family(id)]?.handler }
+            let text = (response as? UNTextInputNotificationResponse)?.userText
+            handler?(response.actionIdentifier, request.content.userInfo, text)
+        }
+
+        // UIKit may snapshot the scene inside its completion. The async delegate
+        // bridge can invoke that completion on a cooperative worker after an await.
+        DispatchQueue.main.async {
+            if openRemote { self.remoteOpened?() }
+            completionHandler()
+        }
     }
 }

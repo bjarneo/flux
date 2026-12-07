@@ -577,8 +577,12 @@ func (d *Daemon) endSpeaker(deviceID string) {
 // StopSpeaker stops the phone speaker from this computer and tells the
 // phone.
 func (d *Daemon) StopSpeaker() error {
+	canceled := d.cancelStreamInvites("speaker")
 	s := d.takeSpeaker("")
 	if s == nil {
+		if canceled {
+			return nil
+		}
 		return apiErr("not_active", "No phone plays the audio of this computer")
 	}
 	_ = s.link.Send(proto.New(proto.TypeFluxSpeaker, map[string]any{"state": "stop"}))
@@ -591,7 +595,7 @@ func (d *Daemon) StopSpeaker() error {
 // selects the device as RequestWebcam does. The user of the device must
 // tap start before the stream starts.
 func (d *Daemon) RequestSpeaker(device string) error {
-	_, _, err := d.requestStream("speaker", device)
+	_, _, _, err := d.requestStream("speaker", device)
 	return err
 }
 

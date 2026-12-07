@@ -21,6 +21,10 @@ import (
 // device. The device ignores a request in the same time too.
 const streamRequestGap = 3 * time.Second
 
+// Match the phone's one-minute invitation lifetime. A queued packet can
+// only open its normal consent prompt, never start or configure a stream.
+const streamRequestTTL = time.Minute
+
 // streamAsk names a request: the kind, "webcam", "mic", or "speaker", and
 // the device ID.
 type streamAsk struct{ kind, device string }
@@ -44,10 +48,10 @@ func takesRequest(dev *Device, kind string) bool {
 
 // RequestWebcam asks a device to start its camera as the webcam of this
 // computer. device is a name or an ID. An empty device selects the only
-// paired, connected device that accepts the request. The user of the
-// device must tap start before the camera turns on.
+// connected device that accepts the request, or the only wakeable one if
+// none is connected. The user must tap start before the camera turns on.
 func (d *Daemon) RequestWebcam(device string) error {
-	_, _, err := d.requestStream("webcam", device)
+	_, _, _, err := d.requestStream("webcam", device)
 	return err
 }
 
@@ -55,17 +59,17 @@ func (d *Daemon) RequestWebcam(device string) error {
 // selects the device as RequestWebcam does. The user of the device must tap
 // start before the microphone turns on.
 func (d *Daemon) RequestMic(device string) error {
-	_, _, err := d.requestStream("mic", device)
+	_, _, _, err := d.requestStream("mic", device)
 	return err
 }
 
 // requestStream sends a flux.stream.request for kind to the device that
-// key names, and returns the ID and the name of that device.
-func (d *Daemon) requestStream(kind, key string) (id, name string, err error) {
+// key names, or queues the invitation until the opted-in device reconnects.
+func (d *Daemon) requestStream(kind, key string) (id, name string, queued bool, err error) {
 	var named *Device
 	if key != "" {
 		if named, err = d.find(key, nil); err != nil {
-			return "", "", err
+			return "", "", false, err
 		}
 	}
 	now := time.Now()
@@ -78,24 +82,71 @@ func (d *Daemon) requestStream(kind, key string) (id, name string, err error) {
 		if last, ok := d.sessions.streamAsked[ask]; ok && now.Sub(last) < streamRequestGap {
 			err = apiErr("too_soon", "%s got a request for %s less than %d seconds ago. Wait, then ask again", name, streamWhat(kind), int(streamRequestGap.Seconds()))
 		} else {
-			d.streamAskedLocked(ask, now)
+			if l == nil {
+				err = d.deferPushLocked(dev, streamInvitation(kind), now.Add(streamRequestTTL), streamInviteKey(kind))
+			} else {
+				// An explicitly repeated live invitation supersedes any
+				// invitation still awaiting this link's opt-in.
+				d.cancelPushLocked(dev, streamInviteKey(kind))
+			}
+			if err == nil {
+				d.streamAskedLocked(ask, now)
+			}
 		}
 	}
 	d.mu.Unlock()
 	if err != nil {
-		return "", "", err
+		return "", "", false, err
 	}
-	if err := l.Send(proto.New(proto.TypeFluxStreamRequest, map[string]any{"kind": kind})); err != nil {
-		return "", "", fmt.Errorf("cannot send the request to %s: %w", name, err)
+	if l != nil {
+		if err := l.Send(streamInvitation(kind)); err != nil {
+			return "", "", false, fmt.Errorf("cannot send the request to %s: %w", name, err)
+		}
 	}
 	d.logf("%s: asked for %s", name, streamWhat(kind))
-	return id, name, nil
+	return id, name, l == nil, nil
+}
+
+func streamInvitation(kind string) *proto.Packet {
+	return proto.New(proto.TypeFluxStreamRequest, map[string]any{"kind": kind})
+}
+
+func streamInviteKey(kind string) string { return "stream:" + kind }
+
+// stop targets the stream kind, not a device: withdraw every as-yet-unsent
+// invitation for that kind, including when no session has started.
+func (d *Daemon) cancelStreamInvites(kind string) bool {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	canceled := false
+	key := streamInviteKey(kind)
+	for _, dev := range d.devices {
+		if d.cancelPushLocked(dev, key) {
+			canceled = true
+		}
+	}
+	return canceled
+}
+
+// Recheck the current link's capabilities, daemon mode and active streams
+// before sending an offline invitation. Control packets are not invitations.
+func (d *Daemon) pushStreamAllowedLocked(dev *Device, p *proto.Packet) bool {
+	if p.Type != proto.TypeFluxStreamRequest || p.PayloadSize != 0 || p.PayloadTransferInfo != nil {
+		return false
+	}
+	body := p.Fields()
+	kind, _ := body["kind"].(string)
+	if len(body) != 1 || (kind != "webcam" && kind != "mic" && kind != "speaker") {
+		return false
+	}
+	_, err := d.streamTargetLocked(kind, dev)
+	return err == nil
 }
 
 // streamTargetLocked returns the device that a request for kind goes to:
-// named, or else the only paired, connected device that accepts the
-// request. It refuses the request while a stream of that kind runs. The
-// caller holds d.mu.
+// named, or else the only connected candidate, falling back to wakeable
+// devices only when no connected candidate exists. It refuses the request
+// while a stream of that kind runs. The caller holds d.mu.
 func (d *Daemon) streamTargetLocked(kind string, named *Device) (*Device, error) {
 	what := streamWhat(kind)
 	if d.opts.Headless {
@@ -117,7 +168,7 @@ func (d *Daemon) streamTargetLocked(kind string, named *Device) (*Device, error)
 		switch {
 		case !named.Paired:
 			return nil, apiErr("not_paired", "%s is not paired", named.Name)
-		case named.link == nil:
+		case named.link == nil && !d.pushReadyLocked(named):
 			return nil, offline(named)
 		case !takesRequest(named, kind):
 			return nil, apiErr("not_supported", "%s cannot start %s from this computer. Update Flux on %s", named.Name, what, named.Name)
@@ -125,10 +176,19 @@ func (d *Daemon) streamTargetLocked(kind string, named *Device) (*Device, error)
 		return named, nil
 	}
 	var found []*Device
+	var away []*Device
 	for _, dev := range d.devices {
-		if dev.Paired && dev.link != nil && takesRequest(dev, kind) {
-			found = append(found, dev)
+		if !dev.Paired || !takesRequest(dev, kind) {
+			continue
 		}
+		if dev.link != nil {
+			found = append(found, dev)
+		} else if d.pushReadyLocked(dev) {
+			away = append(away, dev)
+		}
+	}
+	if len(found) == 0 {
+		found = away
 	}
 	switch len(found) {
 	case 0:
@@ -141,7 +201,7 @@ func (d *Daemon) streamTargetLocked(kind string, named *Device) (*Device, error)
 		names = append(names, dev.Name)
 	}
 	sort.Strings(names)
-	return nil, apiErr("ambiguous", "%d connected devices can start %s (%s). Use --device", len(found), what, strings.Join(names, ", "))
+	return nil, apiErr("ambiguous", "%d devices can start %s (%s). Use --device", len(found), what, strings.Join(names, ", "))
 }
 
 // streamAskedLocked keeps the time of a request, and forgets the requests

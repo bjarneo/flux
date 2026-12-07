@@ -29,7 +29,7 @@ struct ChatEmpty: View {
                 .accessibilityHidden(true)
             EmptyTitle(text: "Flux is off")
             EmptyLine(text: "Flux uses no network while it is off, and computers do not see this iPhone.")
-            Button("Turn on") { model.core.enabled = true }
+            Button("Turn on") { model.setEnabled(true) }
                 .buttonStyle(FluxButtonStyle(kind: .filled))
                 .disabled(model.demo)
         }

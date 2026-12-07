@@ -34,6 +34,22 @@ The existing iOS share-sheet queue remains separate.
 The send command confirms that Flux queued the files.
 To check completion, run `flux-cli transfers`.
 
+## Offline iPhone shares
+
+With wake alerts enabled for this pairing, select the iPhone in **Chat** or name it explicitly:
+
+```sh
+flux-cli --device "iPhone" clip "Meet at 5"
+flux-cli --device "iPhone" url https://omarchy.org
+flux-cli --device "iPhone" notify "Build finished"
+```
+
+The desktop queues the explicit share, including a ping, and requests a generic alert. The alert contains no shared content. Tap it to open Flux; the desktop must still be running and reachable over the paired link. The CLI reports when it queued the item instead of sending it live.
+
+On the updated iPhone, **Chats** and the sending computer's chat show each explicit clipboard item with **Copy** and **Dismiss**. Nothing writes to the pasteboard until you choose **Copy** on that item. Undecided items expire after 15 minutes. A link opens only when you choose it. Ordinary automatic clipboard changes never queue or request alerts.
+
+The desktop keeps text, notifications and clipboard images in memory for at most 15 minutes. Together, offline items for one phone must fit in 32 entries and 4 MiB. A restart, unpair, or revoked enrollment drops pending items. Files use the separate durable outbox above: enqueue requests a wake, but cancelling still removes the transfer. Without wake alerts the file still waits for the next normal connection. iOS does not offer SMS or dialing.
+
 ## Folder transfers
 
 Drop a folder on the Files page, or pass its path to the CLI:

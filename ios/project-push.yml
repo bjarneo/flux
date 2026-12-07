@@ -1,0 +1,41 @@
+# Generate instead of project.yml for an opt-in APNs build. Use a matching
+# provisioning profile and a relay fixed to this topic and APS environment.
+include:
+  - project.yml
+targets:
+  Flux:
+    settings:
+      configs:
+        Debug:
+          FLUX_APS_ENVIRONMENT: development
+        Release:
+          FLUX_APS_ENVIRONMENT: production
+    entitlements:
+      properties:
+        aps-environment: $(FLUX_APS_ENVIRONMENT)
+    info:
+      properties:
+        FluxWakeAlerts: true
+  WakeUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources:
+      - WakeUITests
+    dependencies:
+      - target: Flux
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: org.omarchy.flux.ios.wakeuitests
+        GENERATE_INFOPLIST_FILE: YES
+        TEST_TARGET_NAME: Flux
+        SWIFT_VERSION: "5.0"
+        TARGETED_DEVICE_FAMILY: "1"
+schemes:
+  FluxWakeUI:
+    build:
+      targets:
+        Flux: all
+    test:
+      config: Debug
+      targets:
+        - WakeUITests

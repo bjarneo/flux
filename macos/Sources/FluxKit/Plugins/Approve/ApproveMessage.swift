@@ -112,7 +112,8 @@ public enum ApproveMessage {
             rhost: p.string("rhost") ?? "",
             time: time,
             nonce: nonce,
-            timeoutSeconds: min(max(p.int("timeout") ?? 20, 5), 120)
+            // A delayed approval carries only the remaining whole seconds.
+            timeoutSeconds: min(max(p.int("timeout") ?? 20, kind == .approve ? 1 : 5), 120)
         )
         guard [r.host, r.user, r.service, r.tty, r.rhost].allSatisfy(validField),
               !r.host.isEmpty, !r.user.isEmpty, validNonce(r.nonce) else { return nil }

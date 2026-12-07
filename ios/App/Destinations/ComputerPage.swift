@@ -63,6 +63,9 @@ struct ComputerPage: View {
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .tiledTile(fill: tn.tile, border: tn.line)
+                if let wake = model.core.plugin(WakeAlerts.self) {
+                    wakeSettings(d, wake: wake)
+                }
                 if let approve, d.isFlux || approve.model.keys[d.id] != nil {
                     let texts = ApproveTexts.current
                     let waiting = approve.model.current?.computerId == d.id
@@ -91,6 +94,31 @@ struct ComputerPage: View {
         } message: {
             Text(model.unpairMessage(d))
         }
+    }
+
+    private func wakeSettings(_ d: DeviceSnapshot, wake: WakeAlerts) -> some View {
+        let enabled = wake.enabledIds.contains(d.id)
+        let supported = !d.online || d.incoming.contains(PacketType.fluxPushRegister)
+        let access = NotificationAccess.shared
+        return VStack(alignment: .leading, spacing: 8) {
+            Toggle("Wake alerts", isOn: Binding(get: { enabled }, set: { wake.setEnabled($0, for: d.id) }))
+                .disabled(model.demo || !model.state.enabled || (!enabled && !supported))
+            Text("Share this iPhone’s push token with \(d.name) and its relay for generic alerts through Apple when Flux isn’t open. Tap an alert to reconnect. Content and approvals stay on the paired connection.")
+            if !model.demo && !supported {
+                Text("This computer does not offer wake alerts. Check its Flux version and wake relay settings.")
+            } else if !d.online {
+                Text("Changes reach this computer the next time it connects.")
+            }
+            if enabled && access.status == .denied {
+                Button("Allow notifications in Settings") { access.turnOn(model: model) }
+                    .buttonStyle(FluxButtonStyle(kind: .text))
+            } else if enabled && wake.registrationFailed {
+                Text("This iPhone couldn’t register with Apple. Reopen Flux to try again.")
+            }
+        }
+        .font(.footnote)
+        .foregroundStyle(tn.text)
+        .tiledTile(fill: tn.tile, border: tn.line)
     }
 
     /// "Face ID approval", or "Approval" on an iPhone without biometry.

@@ -114,7 +114,8 @@ final class ApproveMessageTests: XCTestCase {
     }
 
     func testParseTimeoutLimits() {
-        XCTAssertEqual(ApproveMessage.parse(packet(["timeout": 1]), computerId: "pc1", computerName: "pc")?.timeoutSeconds, 5)
+        XCTAssertEqual(ApproveMessage.parse(packet(["timeout": 2]), computerId: "pc1", computerName: "pc")?.timeoutSeconds, 2)
+        XCTAssertEqual(ApproveMessage.parse(packet(["kind": "enroll", "timeout": 2]), computerId: "pc1", computerName: "pc")?.timeoutSeconds, 5)
         XCTAssertEqual(ApproveMessage.parse(packet(["timeout": 600]), computerId: "pc1", computerName: "pc")?.timeoutSeconds, 120)
         var noTimeout = packet()
         noTimeout.body["timeout"] = nil

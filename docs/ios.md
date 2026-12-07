@@ -69,6 +69,22 @@ The approval notification is time sensitive.
 Focus lets it through only with the time-sensitive entitlement, which the project does not set, because a free team may not be able to sign it.
 Without it, the notification still shows when no Focus is on.
 
+### Wake a closed iPhone app
+
+The optional push build can show a generic **Flux** alert when a paired computer has something for you. On the iPhone, open **Computers**, **press and hold** the paired computer, choose **Details and approvals**, and turn on **Wake alerts**. Tapping the computer normally only filters the list. Allow notifications when iOS asks. Opt in separately for each computer.
+
+The laptop needs a push-capable `fluxd` as well as a configured relay; installing the iPhone build alone does not enable background alerts. The ordinary app still works without a relay. Pair the push build separately if you install it alongside another copy of Flux.
+
+See [private relay setup and credentials](../cmd/flux-push-relay/README.md) for the laptop and server configuration. Do not put the APNs signing key on the phone.
+
+To test, leave Flux in the background, lock the iPhone, and explicitly send a harmless clipboard item from that computer. Tap the alert, reconnect to the laptop, and copy the item in Flux. Repeat away from the LAN using the laptop and iPhone's paired Tailscale addresses. Push does not make the laptop reachable on its own.
+
+- Files use the existing outbox. Explicit clipboard sends and links can wait for the phone; background clipboard monitoring does not send a push for every copy.
+- Agent attention, approvals and stream invitations can notify you, not act for you. Expired or cancelled requests cannot be accepted by tapping an old alert. A camera or microphone starts only with your consent. Terminal sessions and live media do not run through Apple.
+- The push relay and Apple receive a device token, a generic alert and delivery metadata, **not** clipboard text, file contents, links, agent questions or approval challenges. Content still travels over the paired connection. Notification permission, Focus, connectivity and Apple delivery affect when you see the alert.
+
+Use **sandbox** APNs with a development-signed build and **production** with TestFlight. Check the signed app's `aps-environment` and its embedded provisioning profile, not just the entitlements in the source. Re-signing a build in a sideload tool can change those entitlements.
+
 ## Install a release with a sideload tool
 
 Each release attaches `flux-ios-VERSION.ipa`. The app in it has no signature.
@@ -210,8 +226,7 @@ The **Omarchy panel** lists the windows of the active workspace. Tap a window to
 
 ## Agent notifications and the link state
 
-Flux for iOS posts the notification of an agent only while Flux runs.
-iOS suspends Flux soon after it leaves the screen, so agent notifications and approvals reach the iPhone only while Flux runs.
+On a live link, Flux can show an agent notification with the detailed actions below. If iOS has suspended it, the optional [push build](#wake-a-closed-iphone-app) can show a generic alert instead. Open Flux to fetch the current state; the alert itself cannot answer a question.
 
 With **Agent control** on, the notification of a blocked agent names the agent, the project, and the computer, and shows the question.
 To answer, touch and hold the notification, then tap an action:
@@ -334,7 +349,7 @@ The webcam stops when Flux leaves the screen, also after a start from a request.
 
 | Limit | Effect |
 | --- | --- |
-| iOS suspends Flux soon after it leaves the screen | The link closes, and Flux connects again when it opens. Approvals, agent notifications, other notifications, stream requests, and clipboard changes reach the iPhone only while Flux runs. The microphone stream keeps running in the background. |
+| iOS suspends Flux soon after it leaves the screen | The link closes. An opted-in computer can send a generic push; open Flux to reconnect and receive pending items. Without that setup, no alert arrives over the closed link. An active microphone stream can continue in the background. |
 | Other apps' notifications, text messages, and calls | iOS gives apps no access to them. Flux does not advertise `notification.request`, `sms.*`, or `telephony`. |
 | Clipboard | iOS gives apps no event for a new copy, and it asks before each read of text that another app copied. Flux reads the clipboard only while it is on the screen. When Flux opens and when a computer connects, it reads only after the clipboard changed. A shortcut with **Send Text to Computer** sends a copy while Flux stays closed. Text and images from a computer stay on the iPhone and do not go to Universal Clipboard. |
 | Screenshots and photos | They go to the computer when Flux opens, not in the background. |

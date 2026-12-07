@@ -163,10 +163,10 @@ func TestShareTextLogsTheSend(t *testing.T) {
 
 	d := testDaemon()
 	dev := &Device{ID: phoneID, Name: "Pixel 8", Paired: true, link: onDesk}
-	if err := d.ShareText(dev, "url", "https://omarchy.org/flux"); err != nil {
+	if queued, err := d.ShareText(dev, "url", "https://omarchy.org/flux"); err != nil || queued {
 		t.Fatal(err)
 	}
-	if err := d.ShareText(dev, "text", "Gate B14"); err != nil {
+	if queued, err := d.ShareText(dev, "text", "Gate B14"); err != nil || queued {
 		t.Fatal(err)
 	}
 	for range 2 {
@@ -189,7 +189,7 @@ func TestShareTextLogsTheSend(t *testing.T) {
 
 	// A send that fails adds nothing.
 	dev.link = nil
-	if err := d.ShareText(dev, "text", "not sent"); err == nil {
+	if _, err := d.ShareText(dev, "text", "not sent"); err == nil {
 		t.Fatal("an offline device got the text")
 	}
 	if len(d.clipboard) != 2 {
@@ -203,13 +203,13 @@ func TestShareTextURL(t *testing.T) {
 	dev := &Device{ID: "p1", Name: "Pixel 8", Paired: true}
 	var e *Error
 	for _, v := range []string{"file:///etc/passwd", "/etc/passwd", "ssh://host", "intent://x", "https://"} {
-		if err := d.ShareText(dev, "url", v); !errors.As(err, &e) || e.Code != "bad_params" {
+		if _, err := d.ShareText(dev, "url", v); !errors.As(err, &e) || e.Code != "bad_params" {
 			t.Errorf("%q: %v", v, err)
 		}
 	}
 	// A web URL and any text pass the check and need the link.
 	for key, v := range map[string]string{"url": "https://omarchy.org", "text": "file:///etc/passwd"} {
-		if err := d.ShareText(dev, key, v); !errors.As(err, &e) || e.Code != "offline" {
+		if _, err := d.ShareText(dev, key, v); !errors.As(err, &e) || e.Code != "offline" {
 			t.Errorf("%s %q: %v", key, v, err)
 		}
 	}
@@ -228,10 +228,10 @@ func TestSentTextLimit(t *testing.T) {
 			want = "too_large"
 		}
 		text := strings.Repeat("a", n)
-		if err := d.ShareText(dev, "text", text); !errors.As(err, &e) || e.Code != want {
+		if _, err := d.ShareText(dev, "text", text); !errors.As(err, &e) || e.Code != want {
 			t.Errorf("share %d bytes: %v, want %s", n, err, want)
 		}
-		if err := d.SendClipboard(dev, text); !errors.As(err, &e) || e.Code != want {
+		if _, err := d.SendClipboard(dev, text); !errors.As(err, &e) || e.Code != want {
 			t.Errorf("clipboard %d bytes: %v, want %s", n, err, want)
 		}
 	}
@@ -604,7 +604,7 @@ func TestSendFilesNeedsPairing(t *testing.T) {
 		t.Errorf("SendFiles: %v", err)
 	}
 	d.clip.(*memClipboard).image = []byte("\x89PNG\r\n\x1a\n")
-	if err := d.SendClipboard(dev, ""); errCode(err) != "not_paired" {
+	if _, err := d.SendClipboard(dev, ""); errCode(err) != "not_paired" {
 		t.Errorf("SendClipboard with an image: %v", err)
 	}
 }

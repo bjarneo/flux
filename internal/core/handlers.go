@@ -34,6 +34,9 @@ func (d *Daemon) handlePacket(dev *Device, l *lan.Link, p *proto.Packet) {
 		return
 	}
 	if !paired {
+		if p.Type == proto.TypeFluxPushRegister {
+			return // never buffer enrollment from a peer still pairing
+		}
 		d.mu.Lock()
 		if dev.pairState == "confirm" && dev.pairLink == l {
 			if len(dev.confirmQueue) < maxConfirmQueue {
@@ -53,6 +56,8 @@ func (d *Daemon) handlePacket(dev *Device, l *lan.Link, p *proto.Packet) {
 		return
 	}
 	switch p.Type {
+	case proto.TypeFluxPushRegister:
+		d.registerPush(dev, l, p)
 	case proto.TypeFluxTunnel:
 		var b struct {
 			ID    string `json:"id"`
@@ -66,8 +71,13 @@ func (d *Daemon) handlePacket(dev *Device, l *lan.Link, p *proto.Packet) {
 		var id proto.Identity
 		if p.Decode(&id) == nil && id.DeviceID == dev.ID {
 			d.mu.Lock()
+			if dev.link != l || !dev.Paired {
+				d.mu.Unlock()
+				return
+			}
 			hadTheme := dev.accepts(proto.TypeFluxTheme)
 			dev.setIdentity(id)
+			d.restrictPushLocked(dev)
 			newTheme := !hadTheme && dev.accepts(proto.TypeFluxTheme)
 			d.mu.Unlock()
 			d.markDirty()
@@ -126,7 +136,7 @@ func (d *Daemon) handlePacket(dev *Device, l *lan.Link, p *proto.Packet) {
 	case proto.TypeFluxShortcuts:
 		d.handleShortcuts(dev, l, p)
 	case proto.TypeFluxApprove:
-		d.handleApprove(dev, p)
+		d.handleApprove(dev, l, p)
 	case proto.TypeFluxSSH:
 		d.handleSSH(dev, p)
 	case proto.TypeFluxHerdr:

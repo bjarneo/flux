@@ -63,7 +63,7 @@ Item {
   // draft stays.
   property string sendError: ""
   property bool sending: false
-  readonly property bool canSend: online && !sending && composer.text.trim() !== ""
+  readonly property bool canSend: !!view && view.canReachInbox && !sending && composer.text.trim() !== ""
   // A narrow page shows the dock buttons with icons only.
   readonly property bool compact: width < 560
 
@@ -119,7 +119,7 @@ Item {
   function send() {
     var text = composer.text.replace(/^\s*\n/, "").replace(/\n\s*$/, "")
     if (text.trim() === "" || !dev || sending) return
-    if (!online) {
+    if (!view.canReachInbox) {
       view.toast(devName + " is offline")
       return
     }
@@ -146,12 +146,15 @@ Item {
       else v.toast(msg)
     }
     if (link !== "") {
-      v.call("share.url", { device: id, url: link }, function () {
+      v.call("share.url", { device: id, url: link }, function (result) {
         done()
-        v.toast("Link sent. Open its notification on " + name + ".")
+        v.toast(result && result.queued ? "Link waiting for " + name : "Link sent. Open its notification on " + name + ".")
       }, fail)
     } else {
-      v.call("clipboard.send", { device: id, text: text }, done, fail)
+      v.call("clipboard.send", { device: id, text: text }, function (result) {
+        done()
+        if (result && result.queued) v.toast("Text waiting for " + name)
+      }, fail)
     }
   }
 
@@ -424,6 +427,7 @@ Item {
       anchors.top: parent.top
       anchors.margins: 1
       placeholder: root.online ? "Text or a link for " + root.devName
+        : root.dev && root.dev.pushReady ? "Text or a link to send when " + root.devName + " reconnects"
         : root.devName + " is offline. Files wait in the outbox."
       onAccepted: root.send()
       onEscaped: root.view.forceActiveFocus()
@@ -448,7 +452,7 @@ Item {
           fontSize: 12
           padX: 10
           padY: 5
-          active: root.online
+          active: !!root.view && root.view.canReachInbox
           onClicked: root.view.sendClipboard()
         }
         OutlineButton {

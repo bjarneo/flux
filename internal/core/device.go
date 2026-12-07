@@ -37,6 +37,7 @@ type Device struct {
 	Addresses []string
 
 	link     *lan.Link
+	push     devicePush
 	mdnsSeen time.Time
 	// dialTries counts the dials since the device was last seen. dialAt is
 	// the time of the last dial.
@@ -146,6 +147,11 @@ func (dev *Device) applyTrust(t config.TrustedDevice) error {
 	dev.Addresses = t.Addresses
 	dev.Paired, dev.PairedAt = true, t.PairedAt
 	dev.Cert = c
+	if t.Push != nil && validPushToken(t.Push.Token) {
+		dev.App = "ios"
+		dev.push.registration = *t.Push
+		dev.Incoming = t.Push.Incoming
+	}
 	return nil
 }
 
@@ -269,6 +275,7 @@ type DeviceView struct {
 	Addresses     []string             `json:"addresses"`
 	Paired        bool                 `json:"paired"`
 	Online        bool                 `json:"online"`
+	PushReady     bool                 `json:"pushReady,omitempty"`
 	PairState     string               `json:"pairState"`
 	PairKey       string               `json:"pairKey"`
 	PairedAt      string               `json:"pairedAt"`

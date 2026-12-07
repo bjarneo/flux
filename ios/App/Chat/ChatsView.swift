@@ -80,6 +80,7 @@ struct ChatsView: View {
                 LazyVStack(alignment: .leading, spacing: 4) {
                     // The rows of the computers show which computers are not reachable. With none online, the notice tells the next step.
                     ChatNotices(computer: nil, offline: Inbox.reach(scope: nil, devices: devices).noneOnline)
+                    ClipboardOfferCards(deviceID: nil)
                     if !list.needs.isEmpty {
                         GroupHead(title: "Needs you", trailing: "\(list.needs.count)", color: tn.red, first: true)
                         ForEach(list.needs) { row($0, width: width, many: many) }

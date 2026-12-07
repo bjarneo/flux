@@ -1097,6 +1097,24 @@ Item {
       compare(requestsOf("clipboard.send").length, 0)
     }
 
+    function test_offlinePushGoesOnlyToSelectedPhone() {
+      mock.updateDevice(top.iphone, function (d) { d.online = false; d.pushReady = true; return d })
+      var view = chat(top.iphone)
+      var field = draft(view)
+      field.text = "Gate B14"
+      verify(findBy(page(view), "objectName", "chatSend").active)
+      page(view).send()
+      var sent = requestsOf("clipboard.send")
+      compare(sent.length, 1)
+      compare(sent[0].params.device, top.iphone)
+      tryCompare(field, "text", "")
+      mock.updateDevice(top.iphone, function (d) { d.pushReady = false; return d })
+      field.text = "Gate C3"
+      verify(!findBy(page(view), "objectName", "chatSend").active)
+      page(view).send()
+      compare(requestsOf("clipboard.send").length, 1)
+    }
+
     function test_filesGoToTheDevice() {
       var view = chat()
       page(view).sendFiles(["/home/user/notes.md"], 0)

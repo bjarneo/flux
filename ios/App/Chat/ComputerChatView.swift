@@ -131,6 +131,7 @@ private struct ChatThread: View {
                             }
                             ChatEntryRow(entry: entry, width: inner)
                         }
+                        ClipboardOfferCards(deviceID: deviceId)
                         ChatNotices(computer: deviceId)
                             .frame(maxWidth: .infinity, alignment: .leading)
                         Color.clear.frame(height: 1).id("end")

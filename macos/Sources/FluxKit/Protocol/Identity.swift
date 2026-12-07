@@ -63,6 +63,8 @@ public enum PacketType {
     /// asks. The stream starts only after a tap of the user, see
     /// `StreamRequestPlugin`.
     public static let fluxStreamRequest = "flux.stream.request"
+    /// The paired iPhone registers (or revokes) a token for generic wake alerts.
+    public static let fluxPushRegister = "flux.push.register"
 }
 
 /// The body of a flux.identity packet.

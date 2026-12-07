@@ -132,6 +132,7 @@ func (d *Daemon) Snapshot() json.RawMessage {
 	views := make([]DeviceView, 0, len(devs))
 	for _, dev := range devs {
 		v := dev.view()
+		v.PushReady = d.pushReadyLocked(dev)
 		if !dev.Paired {
 			// The phone data of a device that is not paired stays out of
 			// the state, also after an unpair.
@@ -265,11 +266,15 @@ func (d *Daemon) Call(ctx context.Context, method string, raw json.RawMessage) (
 	case "webcam.start", "mic.start", "speaker.start":
 		// The request picks its own device: only a device that accepts
 		// flux.stream.request counts.
-		id, name, err := d.requestStream(strings.TrimSuffix(method, ".start"), p.Device)
+		id, name, queued, err := d.requestStream(strings.TrimSuffix(method, ".start"), p.Device)
 		if err != nil {
 			return nil, err
 		}
-		return map[string]any{"device": id, "name": name}, nil
+		res := map[string]any{"device": id, "name": name}
+		if queued {
+			res["queued"] = true
+		}
+		return res, nil
 	case "webcam.stop":
 		return ok, d.StopWebcam()
 	case "webcam.config":
@@ -407,9 +412,9 @@ func (d *Daemon) Call(ctx context.Context, method string, raw json.RawMessage) (
 		if p.Message != "" {
 			body["message"] = p.Message
 		}
-		return ok, d.send(dev, proto.New(proto.TypePing, body))
+		return shareResult(d.sendExplicit(dev, proto.New(proto.TypePing, body)))
 	case "clipboard.send":
-		return ok, d.SendClipboard(dev, p.Text)
+		return shareResult(d.SendClipboard(dev, p.Text))
 	case "share.files":
 		ts, err := d.SendFiles(dev, p.Paths)
 		if err != nil {
@@ -419,11 +424,11 @@ func (d *Daemon) Call(ctx context.Context, method string, raw json.RawMessage) (
 		for _, t := range ts {
 			ids = append(ids, t.ID)
 		}
-		return map[string]any{"transfers": ids}, nil
+		return map[string]any{"transfers": ids, "queued": true}, nil
 	case "share.text":
-		return ok, d.ShareText(dev, "text", p.Text)
+		return shareResult(d.ShareText(dev, "text", p.Text))
 	case "share.url":
-		return ok, d.ShareText(dev, "url", p.URL)
+		return shareResult(d.ShareText(dev, "url", p.URL))
 	case "notification.dismiss":
 		return ok, d.DismissNotification(dev, p.ID)
 	case "notification.dismissAll":
@@ -445,7 +450,7 @@ func (d *Daemon) Call(ctx context.Context, method string, raw json.RawMessage) (
 		}
 		return map[string]any{"messages": msgs}, nil
 	case "notify.send":
-		return ok, d.SendNotification(dev, p.Title, p.Body)
+		return shareResult(d.SendNotification(dev, p.Title, p.Body))
 	case "sms.send":
 		return ok, d.SendSms(dev, p.Addresses, p.Body)
 	case "update.sendApp":
@@ -651,6 +656,9 @@ func (d *Daemon) Reload() error {
 	}
 	d.mu.Lock()
 	d.cfg = cfg
+	for _, dev := range d.devices {
+		d.restrictPushLocked(dev)
+	}
 	auto := cfg.AutoClipboard
 	d.mu.Unlock()
 	cfgSaves.Unlock()

@@ -21,6 +21,9 @@ public final class ClipboardModel {
 
     /// The last clip that this device sent or received, for the Inbox. Only in memory.
     public internal(set) var last: ClipEvent?
+
+    /// Pending explicit copies. An offer never goes on the iPhone pasteboard until its Copy button is tapped.
+    public internal(set) var offers = ClipboardOffers()
 }
 
 /// Clipboard sync: flux.clipboard and flux.clipboard.connect in
@@ -152,6 +155,9 @@ public final class ClipboardPlugin: FluxPlugin, @unchecked Sendable {
     public func setSync(_ on: Bool) {
         core?.defaults.set(on, forKey: Self.syncKey)
         model.sync = on
+        #if os(iOS)
+        if !on { model.offers = ClipboardOffers() }
+        #endif
         updatePolling()
         // The computers learn whether this device takes images.
         if images { core?.sendIdentity() }
@@ -278,6 +284,7 @@ public final class ClipboardPlugin: FluxPlugin, @unchecked Sendable {
         // only drops leaves them, because they have their own connections.
         guard !device.paired else { return }
         let id = device.id
+        onMain { $0.model.offers.clear(device: id) }
         let ended = imageStreams.withLockedValue { all -> [TLSStream] in
             let mine = all.filter { $0.value.deviceId == id }
             for key in mine.keys { all[key] = nil }
@@ -291,6 +298,10 @@ public final class ClipboardPlugin: FluxPlugin, @unchecked Sendable {
 
     public func handle(_ packet: Packet, from device: Device) {
         switch packet.type {
+        #if os(iOS)
+        case PacketType.clipboard where packet.bool("manual") == true:
+            if let text = packet.string("content") { offerText(text, from: device) }
+        #endif
         case PacketType.clipboard: receive(packet.string("content"), timestamp: nil, from: device.id)
         case PacketType.clipboardConnect: receive(packet.string("content"), timestamp: packet.long("timestamp") ?? 0, from: device.id)
         #if os(iOS)
@@ -341,6 +352,58 @@ public final class ClipboardPlugin: FluxPlugin, @unchecked Sendable {
     public func putFromComputer(_ text: String, from deviceId: String) {
         onMain { $0.put(text, from: deviceId) }
     }
+
+    #if os(iOS)
+    /// Store the explicit item in the originating computer's chat, also when a
+    /// TLS reconnect beats the foreground transition. Do not read or write the pasteboard.
+    func offerText(_ text: String, from device: Device) {
+        guard !text.isEmpty, text.utf8.count <= 1 << 20, let cert = device.certificate else { return }
+        let id = device.id
+        onMain { $0.addOffer(.text(text), from: id, cert: cert) }
+    }
+
+    @MainActor private var offerExpiry: Task<Void, Never>?
+
+    @MainActor
+    private func addOffer(_ content: ClipboardOffer.Content, from id: String, cert: [UInt8]) {
+        guard core?.withDevice(id, { $0.paired && $0.certificate == cert }) == true else { return }
+        model.offers.add(ClipboardOffer(deviceID: id, certificate: cert, content: content,
+                                       expires: Date().addingTimeInterval(15 * 60)))
+        scheduleOfferExpiry()
+    }
+
+    @MainActor
+    private func scheduleOfferExpiry() {
+        offerExpiry?.cancel()
+        guard let first = model.offers.items.min(by: { $0.expires < $1.expires }) else { return }
+        let delay = max(0, first.expires.timeIntervalSinceNow)
+        offerExpiry = Task { @MainActor [weak self] in
+            do { try await Task.sleep(for: .seconds(delay)) } catch { return }
+            guard let self else { return }
+            model.offers.prune(now: Date())
+            scheduleOfferExpiry()
+        }
+    }
+
+    @MainActor
+    public func dismissOffer(_ id: UUID) { model.offers.dismiss(id) }
+
+    @MainActor
+    public func copyOffer(_ id: UUID) {
+        guard isActive, let core, core.enabled else { return }
+        guard let offer = model.offers.take(id, paired: { offer in
+            core.withDevice(offer.deviceID) { $0.paired && $0.certificate == offer.certificate } == true
+        }) else { return }
+        switch offer.content {
+        case .text(let text):
+            timestamp = Packet.now()
+            put(text, from: offer.deviceID)
+        case .image(let data, let mime):
+            guard sync else { return }
+            putImage(data, mime: mime, from: offer.deviceID)
+        }
+    }
+    #endif
 
     @MainActor
     private func put(_ text: String, from deviceId: String) {
@@ -654,7 +717,8 @@ public final class ClipboardPlugin: FluxPlugin, @unchecked Sendable {
     /// a Task, because the core lock is held.
     private func receiveImage(_ p: Packet, from device: Device) {
         guard let core else { return }
-        guard images, sync, active.withLockedValue({ $0 }), ClipImage.accepts(p), let tunnel = p.payloadTunnel, let cert = device.certificate else {
+        let manual = p.bool("manual") == true
+        guard images, sync, (manual || active.withLockedValue({ $0 })), ClipImage.accepts(p), let tunnel = p.payloadTunnel, let cert = device.certificate else {
             if let token = p.payloadTunnel { device.send(Tunnel.failed(token: token, error: ClipImage.rejected)) }
             return
         }
@@ -671,19 +735,30 @@ public final class ClipboardPlugin: FluxPlugin, @unchecked Sendable {
                     // The transfer can take seconds. The image goes on the
                     // clipboard only when Flux is still on the screen, sync
                     // is still on, and the computer is still paired.
-                    guard plugin.isActive, plugin.sync, core.withDevice(id, { $0.paired }) == true else {
+                    guard (manual || plugin.isActive), plugin.sync, core.withDevice(id, { $0.paired && $0.certificate == cert }) == true else {
                         FluxLog.plugin.info("dropped the clipboard image from \(name, privacy: .public): Flux left the screen, sync is off, or the computer is not paired")
                         return
                     }
-                    plugin.lastRemoteImage = ClipboardImage.digest(data)
-                    ClipboardImage.write(data, mime: mime)
-                    plugin.markSeen(ClipboardText.changeCount)
-                    plugin.model.last = ClipEvent.received(from: id, computer: name, text: nil)
-                    core.toast("Image from \(name) is on the clipboard")
+                    if manual {
+                        plugin.addOffer(.image(data, mime: mime), from: id, cert: cert)
+                    } else {
+                        plugin.putImage(data, mime: mime, from: id)
+                        core.toast("Image from \(name) is on the clipboard")
+                    }
                 }
             } catch {
                 FluxLog.plugin.error("receive clipboard image from \(name, privacy: .public) failed: \(String(describing: error), privacy: .public)")
             }
+        }
+    }
+
+    @MainActor
+    private func putImage(_ data: Data, mime: String, from id: String) {
+        lastRemoteImage = ClipboardImage.digest(data)
+        ClipboardImage.write(data, mime: mime)
+        markSeen(ClipboardText.changeCount)
+        if let name = core?.withDevice(id, { $0.name }) {
+            model.last = ClipEvent.received(from: id, computer: name, text: nil)
         }
     }
 

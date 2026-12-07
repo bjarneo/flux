@@ -199,6 +199,10 @@ Without `device`, a method uses the only connected paired device.
 
 `share.url` takes only an `http` or `https` URL with a host.
 `share.text`, `share.url`, and `clipboard.send` refuse a text of more than 256 KiB with `too_large`.
+`clipboard.send`, `share.text`, `share.url`, `ping`, and `notify.send` return `queued: false` after a live send.
+For an offline iPhone with `pushReady: true`, specify its `device` explicitly. `queued: true` means the desktop kept the item for a paired reconnect, not that the phone received or displayed it.
+`share.files` returns `queued: true` and `transfers`; follow the transfer IDs for completion or cancellation.
+See [offline iPhone shares](workflows.md#offline-iphone-shares) for limits and the Copy action.
 
 `settings.set` takes these keys with a boolean `value`: `autoClipboard`, `notifications`, `shareHome`, `pauseMediaOnCall`, `syncDnd`, `herdr`, `herdrControl`, `herdrTerminals`, `remoteInput`, `remoteDesktop`, and `checkUpdates`.
 `name` and `downloadDir` take a string.

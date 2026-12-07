@@ -29,7 +29,7 @@ struct ComputersView: View {
                 if !model.state.enabled {
                     StateTile(icon: "power", title: "Flux is off",
                               text: "Flux uses no network while it is off, and computers do not see this iPhone.") {
-                        Button("Turn on") { model.core.enabled = true }
+                        Button("Turn on") { model.setEnabled(true) }
                             .buttonStyle(FluxButtonStyle(kind: .filled))
                     }
                 } else if model.state.localNetworkDenied && !model.state.devices.contains(where: { $0.online }) {
@@ -97,7 +97,7 @@ struct ComputersView: View {
             Text(model.unpairMessage(device))
         }
         .confirmationDialog("Turn off Flux?", isPresented: $turningOff, titleVisibility: .visible) {
-            Button("Turn off", role: .destructive) { model.core.enabled = false }
+            Button("Turn off", role: .destructive) { model.setEnabled(false) }
         } message: {
             Text("This iPhone stops all connections to the computers. Approvals, agent alerts, and the clipboard do not reach this iPhone until you turn Flux on again.")
         }

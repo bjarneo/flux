@@ -95,7 +95,7 @@ func TestClipImageOverLink(t *testing.T) {
 	}
 
 	// Send clipboard without text sends the image on the clipboard.
-	if err := b.SendClipboard(deskDev, ""); err != nil {
+	if queued, err := b.SendClipboard(deskDev, ""); err != nil || queued {
 		t.Fatal(err)
 	}
 	if got := waitImage(t, clipA); !bytes.Equal(got, img) {
@@ -104,7 +104,7 @@ func TestClipImageOverLink(t *testing.T) {
 
 	// A device that does not accept images gets an error, not the image.
 	deskDev.Incoming = nil
-	if err := b.SendClipboard(deskDev, ""); err == nil {
+	if _, err := b.SendClipboard(deskDev, ""); err == nil {
 		t.Fatal("sent an image to a device that does not accept images")
 	}
 }

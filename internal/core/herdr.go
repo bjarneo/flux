@@ -113,6 +113,9 @@ type herdrLive struct {
 // result of the last lookup of the agent kinds, at kindsAt. kindsBusy is
 // true while a lookup runs.
 type herdrJobs struct {
+	// finishing holds the debounce timer for each newly ready agent pane.
+	finishing map[string]*time.Timer
+
 	reads     map[herdrReadKey]herdrRead
 	creating  map[string]bool
 	kinds     []string
@@ -752,6 +755,13 @@ func (d *Daemon) setHerdrSession(ctx context.Context, session string, running bo
 	var blocked, done []HerdrAgent
 	if wasRunning {
 		blocked, done = d.agentEventsLocked(live.Agents)
+		if len(blocked) != 0 {
+			for _, dev := range d.devices {
+				if d.herdrAlertEnabledLocked(dev, false) {
+					d.wakePushLocked(dev)
+				}
+			}
+		}
 	}
 	for pane, h := range d.herdrHistory {
 		if herdrSessionOf(pane) != session {
@@ -767,6 +777,15 @@ func (d *Daemon) setHerdrSession(ctx context.Context, session string, running bo
 		}
 	}
 	d.herdrAgents = mergeHerdrSession(d.herdrAgents, live.Agents, session, agentPane)
+	for pane, timer := range d.herdrJobs.finishing {
+		if herdrSessionOf(pane) == session && !herdrReady(d.herdrStatusLocked(pane)) {
+			timer.Stop()
+			delete(d.herdrJobs.finishing, pane)
+		}
+	}
+	for _, a := range done {
+		d.scheduleAgentDoneLocked(a)
+	}
 	d.herdrTerms = mergeHerdrSession(d.herdrTerms, live.Terminals, session, terminalPane)
 	d.herdrPlaces = mergeHerdrSession(d.herdrPlaces, live.Workspaces, session, workspaceID)
 	if main {
@@ -781,9 +800,6 @@ func (d *Daemon) setHerdrSession(ctx context.Context, session string, running bo
 	d.mu.Unlock()
 	for _, a := range blocked {
 		d.emitAutomation(agentEvent("agent.blocked", a))
-	}
-	for _, a := range done {
-		d.emitAgentDone(a)
 	}
 	d.sendHerdr()
 }

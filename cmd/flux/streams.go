@@ -23,6 +23,7 @@ func streamStart(kind string, args []string, device string, out io.Writer) error
 	var res struct {
 		Device string `json:"device"`
 		Name   string `json:"name"`
+		Queued bool   `json:"queued"`
 	}
 	if err := callInto(kind+".start", map[string]any{"device": device}, &res); err != nil {
 		return err
@@ -33,6 +34,10 @@ func streamStart(kind string, args []string, device string, out io.Writer) error
 		what = "start the mic"
 	case "speaker":
 		what = "play the audio of this computer"
+	}
+	if res.Queued {
+		fmt.Fprintf(out, "Queued a request to %s. Open Flux on %s to confirm before the request expires.\n", what, safe(res.Name))
+		return nil
 	}
 	fmt.Fprintf(out, "Asked %s to %s. Confirm on %s.\n", res.Name, what, res.Name)
 	return nil

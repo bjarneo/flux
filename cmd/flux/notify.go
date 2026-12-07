@@ -29,7 +29,7 @@ func notify(device string, args []string) error {
 		start := time.Now()
 		runErr := runForeground(cmd)
 		code, title, body := commandResult(cmd, show, runErr, time.Since(start))
-		if err := call("notify.send", map[string]any{"device": device, "title": title, "body": body}); err != nil {
+		if err := callShare("notify.send", map[string]any{"device": device, "title": title, "body": body}); err != nil {
 			fmt.Fprintln(os.Stderr, "flux-cli:", err)
 		}
 		os.Exit(code)
@@ -37,7 +37,7 @@ func notify(device string, args []string) error {
 	if len(args) == 0 {
 		fail("Usage: flux-cli notify [--device NAME] TITLE [BODY]")
 	}
-	return call("notify.send", map[string]any{"device": device, "title": args[0], "body": strings.Join(args[1:], " ")})
+	return callShare("notify.send", map[string]any{"device": device, "title": args[0], "body": strings.Join(args[1:], " ")})
 }
 
 // runForeground runs a command with the terminal of flux. Ctrl+C stops the
