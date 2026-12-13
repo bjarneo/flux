@@ -408,7 +408,9 @@ the open request of that computer at once.
 
 ## Failure modes
 
-Every failure gives a non-zero exit, and PAM asks for the password.
+In the default phone-only helper, every failure gives a non-zero exit
+and PAM continues with its next rule. The optional [desktop mode](#concurrent-sudo-on-linux)
+also accepts a successful local authentication.
 
 For most failures, the helper prints 1 line with the reason before the
 password prompt. 4 rows print nothing: no key file, the service `sshd`,
@@ -463,7 +465,7 @@ attacker can already see: the password prompt follows it, and `flux-cli
 approve status` shows the same state to the user. The 4 silent rows
 keep the line away from a computer or a service that has no approval.
 
-The helper runs as root for `sudo`. It reads only the key file, the socket,
+The default helper runs as root for `sudo`. It reads the key file, the socket,
 `/etc/passwd`, and its PAM variables. It limits each line from `fluxd` to
 64 KiB, and it parses the lines with the Go JSON decoder, so the data from
 the user process cannot corrupt its memory. It does not read any file of
@@ -527,3 +529,70 @@ approval screen, and no prompt opens.
   know, or approve only from an Android phone, an iPhone, or a Mac.
 - **Only local users.** The helper finds the user in `/etc/passwd`. Users
   from a network directory do not work.
+
+## Concurrent sudo on Linux
+
+For local sudo requests, the helper can ask the desktop and the phone at
+the same time. The desktop uses the existing polkit agent and its PAM
+stack. Fingerprint and password availability depend on that stack.
+The phone still signs the v1 request. Both prompts identify the terminal.
+Neither verifies the command line. Sudo controls what can run.
+
+### Try it
+
+With phone approval already enabled for sudo, run
+`./scripts/test-desktop-sudo.sh` from a graphical terminal on a system
+with fprintd. Setup uses the installed sudo configuration. The script
+temporarily installs the action system-wide and bind-mounts the test
+helper and a test PAM file inside a private mount namespace. The test
+stack rejects terminal fallback. The script removes its action on exit
+or a handled interrupt. A hard kill can leave the action file behind.
+
+Approve on the phone, then use the fingerprint reader for the next
+request, then choose the password. Each command should print 0.
+The script checks that the default reader started and stopped requesting
+a finger each time. Check which method you used and whether the other
+prompt closed. To test offline use, disconnect the phone after the first
+approval. Some agents dismiss the dialog but leave a pending scan until
+timeout. The agent needs to release that scan on cancellation.
+
+### Enable or remove
+
+The standard installation uses phone-first approval. For an opt-in
+deployment, install the helper built from this revision and copy
+`dist/org.omarchy.flux.sudo.policy` into `/usr/share/polkit-1/actions/`
+as root, mode 0644. Verify that `pkaction --action-id org.omarchy.flux.sudo --verbose`
+shows only active users can authenticate with `auth_self`. Back up
+`/etc/pam.d/sudo` and add the `desktop` argument to its existing Flux rule.
+Keep the remaining authentication rules in place.
+
+```text
+auth sufficient pam_exec.so quiet stdout /usr/lib/flux/flux-approve desktop
+```
+
+To return to phone-first approval, remove the argument and then the
+action file. Enabling phone approval again through the CLI after disabling
+it creates the default rule.
+
+### Trust and cancellation
+
+The helper checks the PAM requester, pseudo-terminal, sudo executable,
+invoking process and kernel audit session. It pins the polkit subject to
+the invoking process UID, PID and start time. It queries logind over the
+system bus for the user's active, unlocked graphical display. Direct SSH
+sessions have a different audit ID. Applications launched through the
+user manager can share its audit session, including commands started
+remotely through an existing local service. These checks establish
+session context, not physical presence. Ambiguous origin keeps the
+existing phone-first path.
+
+Desktop approval trusts the system polkit authority, administrator rules
+and authentication agent. A noninteractive check must require a challenge
+before the helper requests interaction. Do not override the action with a
+retained or unconditional grant. The preflight cannot detect policy changes
+between calls. Local authentication can succeed even without a phone key.
+
+A verified phone signature cancels the polkit request. Desktop success
+closes the phone request. Phone failure leaves the desktop available.
+Desktop dismissal or an unavailable challenge ends the helper attempt
+and lets PAM continue to the next rule. Closing sudo cancels both paths.

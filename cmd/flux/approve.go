@@ -266,6 +266,8 @@ func serviceLine(s string, uses bool, unsupported error) string {
 		return fmt.Sprintf("%s runs the helper, but it cannot ask the phone: %v", s, unsupported)
 	case unsupported != nil:
 		return fmt.Sprintf("%s cannot ask the phone: %v", s, unsupported)
+	case uses && s == "sudo":
+		return "sudo is configured for phone approval."
 	case uses:
 		return fmt.Sprintf("%s asks the phone first.", s)
 	}
@@ -389,7 +391,7 @@ func approveRemove() error {
 		return err
 	}
 	if len(others) > 0 {
-		fmt.Printf("PAM still asks the phone first for %s. To turn it off for all users, run: sudo flux-cli approve disable\n", strings.Join(others, ", "))
+		fmt.Printf("PAM still has phone approval enabled for %s. To turn it off for all users, run: sudo flux-cli approve disable\n", strings.Join(others, ", "))
 		return nil
 	}
 	return approveDisable(nil)

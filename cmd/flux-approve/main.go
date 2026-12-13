@@ -3,7 +3,8 @@
 //
 //	auth sufficient pam_exec.so quiet stdout /usr/lib/flux/flux-approve
 //
-// It exits with 0 only when the paired phone signed the request. Any other
+// It exits with 0 after a verified phone signature or, on opted-in Linux
+// desktops, a successful local sudo authentication through polkit. Any other
 // result is exit 1, and PAM then asks for the password. The key path, the
 // socket, and the host come from fixed rules, never from a flag or the
 // environment. docs/approve.md is the security design.
@@ -90,7 +91,12 @@ func run() int {
 	defer cancel()
 	ctx, stop := signal.NotifyContext(ctx, syscall.SIGTERM, syscall.SIGINT, syscall.SIGHUP)
 	defer stop()
-	if err := approve.Run(ctx, o); err != nil {
+	if len(os.Args) == 2 && os.Args[1] == "desktop" {
+		err = authenticateSudo(ctx, o, parent)
+	} else {
+		err = approve.Run(ctx, o)
+	}
+	if err != nil {
 		return 1
 	}
 	return 0

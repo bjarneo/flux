@@ -163,6 +163,9 @@ func TestApproveDoctorPrintsThePolkitLine(t *testing.T) {
 }
 
 func TestServiceLine(t *testing.T) {
+	if got := serviceLine("sudo", true, nil); got != "sudo is configured for phone approval." {
+		t.Errorf("sudo can also ask the desktop concurrently, got %q", got)
+	}
 	bad := errors.New("no")
 	for _, c := range []struct {
 		uses bool
