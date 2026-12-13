@@ -52,6 +52,15 @@ class ChatListTest {
     }
 
     @Test
+    fun aNewerOfflineQuestionDoesNotDisplaceAnActionableOne() {
+        val desk = device("desk", "desk", online = false, agents = listOf(migrate), since = mapOf(migrate.pane to 200L))
+        val laptop = device("laptop", "laptop", agents = listOf(migrate), since = mapOf(migrate.pane to 100L))
+        val list = chatList(listOf(desk, laptop), null, emptyList(), SeenClock(), 300L)
+        assertEquals(listOf("agent|laptop|w2:p1", "agent|desk|w2:p1"), list.needs.map { it.key })
+        assertEquals(2, list.needsYou)
+    }
+
+    @Test
     fun theBadgeCountsTheBlockedAgentOfAComputerThatIsNotReachable() {
         val pc = device("pc", "omarchy-xps", agents = listOf(migrate))
         val desk = device("desk", "omarchy-desk", online = false, agents = listOf(migrate.copy(pane = "w9:p1")), lastSeen = 1L)

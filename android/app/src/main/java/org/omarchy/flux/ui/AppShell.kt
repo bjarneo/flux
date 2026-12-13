@@ -42,6 +42,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
@@ -70,6 +71,7 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.takeOrElse
@@ -159,9 +161,10 @@ fun FluxShell(
         )
     }
     val picker = rememberTargetPicker()
+    val chatListState = rememberSaveableStateHolder()
 
     // A tablet in landscape shows the chat of a computer or an agent at the side of the list of chats.
-    val split = rememberSplitWindow()
+    val split = rememberSplitWindow(minWidth = 840.dp)
     val dest = nav.dest
     val seek = remember { SeekableTransitionState(dest) }
     val screens = rememberTransition(seek, label = "screens")
@@ -220,9 +223,13 @@ fun FluxShell(
             // so that it does not race the screen that stays on top.
             val settled = transition.settledVisible()
             if (detail != null) {
-                Box(Modifier.fillMaxSize().systemBarsPadding()) {
-                    DetailScreen(detail.route, state, current = { current }, go = { go(it) }) { d, pop ->
-                        ComputerChatScreen(state, d, all, settled, notices(d.id), actions, onBack = pop, tray = detail.route.page == CHAT_TRAY_PAGE)
+                BoxWithConstraints(Modifier.fillMaxSize().systemBarsPadding()) {
+                    // A phone in landscape can fit the dock beside the thread without a chat list.
+                    val chatWidth = maxWidth.takeIf { wide && isChatPage(detail.route) }
+                    CompositionLocalProvider(LocalChatWidth provides chatWidth) {
+                        DetailScreen(detail.route, state, current = { current }, go = { go(it) }) { d, pop ->
+                            ComputerChatScreen(state, d, all, settled, notices(d.id), actions, onBack = pop, tray = detail.route.page == CHAT_TRAY_PAGE)
+                        }
                     }
                 }
             } else {
@@ -251,9 +258,14 @@ fun FluxShell(
                         val active = settled && pager.settledPage == page
                         Box(Modifier.fillMaxSize().semantics { paneTitle = tab.label }) {
                             when (tab) {
-                                Tab.Chat -> if (split) {
-                                    val side = (current.dest as? Dest.Detail)?.takeIf(::sideChat)?.route
-                                    ChatsSplit(side, list = { ChatsScreen(state, active, notices(null), actions, picker, scope, onScope, onUnpair, toSettings, selected = side) }) { r ->
+                                Tab.Chat -> {
+                                    val side = (current.dest as? Dest.Detail)?.takeIf { split && sideChat(it) }?.route
+                                    val list: @Composable () -> Unit = {
+                                        chatListState.SaveableStateProvider("chats") {
+                                            ChatsScreen(state, active, notices(null), actions, picker, scope, onScope, onUnpair, toSettings, selected = side)
+                                        }
+                                    }
+                                    if (!split) list() else ChatsSplit(side, list) { r ->
                                         val d = state.devices.firstOrNull { it.id == r.deviceId } ?: return@ChatsSplit
                                         val close = { go(Nav(Tab.Chat)) }
                                         key(r) {
@@ -264,8 +276,6 @@ fun FluxShell(
                                             }
                                         }
                                     }
-                                } else {
-                                    ChatsScreen(state, active, notices(null), actions, picker, scope, onScope, onUnpair, toSettings)
                                 }
                                 Tab.Remote -> RemoteScreen(state, scope, onScope, onUnpair, picker, onOpen = ::open, onPair = toComputers)
                                 Tab.Computers -> ComputersScreen(state, scope, onScope, onPair, onUnpair)
@@ -299,9 +309,9 @@ private fun ChatsSplit(side: Route?, list: @Composable () -> Unit, chat: @Compos
     Row(Modifier.fillMaxSize()) {
         Box(Modifier.width(ChatsListWidth).fillMaxHeight()) { list() }
         Box(Modifier.width(1.dp).fillMaxHeight().background(Tn.line))
-        Box(Modifier.weight(1f).fillMaxHeight().statusBarsPadding()) {
+        BoxWithConstraints(Modifier.weight(1f).fillMaxHeight().statusBarsPadding()) {
             if (side != null) {
-                chat(side)
+                CompositionLocalProvider(LocalChatWidth provides maxWidth) { chat(side) }
             } else {
                 EmptyState(Ic.chat, "Select a chat", "The chat of a computer or an agent shows here.", Modifier.align(Alignment.Center))
             }

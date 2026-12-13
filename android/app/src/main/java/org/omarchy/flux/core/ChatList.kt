@@ -120,7 +120,9 @@ fun chatList(
             is ComputerRow -> true
         }
     }
-    val needs = timed.filter { it !is AgentRow || it.agent.status == AgentStatus.Blocked }.sortedByDescending { it.at }
+    // Keep the newest actionable request above the last known requests from offline computers.
+    val needs = timed.filter { it !is AgentRow || it.agent.status == AgentStatus.Blocked }
+        .sortedWith(compareBy<ChatRow> { it is AgentRow && !it.reachable }.thenByDescending { it.at })
     val agents = timed.filterIsInstance<AgentRow>().filter { it.agent.status != AgentStatus.Blocked }
         .sortedWith(compareBy<AgentRow> { agentRank(it.agent.status) }.thenByDescending { it.at })
     val computers = paired.mapNotNull { d ->

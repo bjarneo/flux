@@ -440,8 +440,8 @@ private fun continuesHead(line: String): Boolean {
 }
 
 /** Removes the indent that the [lines] share, and keeps the blank lines between them as 1 blank line. */
-private fun dedent(lines: List<String>): List<String> {
-    val pad = lines.filter { it.isNotBlank() }.minOfOrNull(::indent) ?: 0
+private fun dedent(lines: List<String>, maxPad: Int = Int.MAX_VALUE): List<String> {
+    val pad = minOf(maxPad, lines.filter { it.isNotBlank() }.minOfOrNull(::indent) ?: 0)
     val out = ArrayList<String>()
     for (l in lines) {
         if (l.isBlank()) {
@@ -509,7 +509,8 @@ private fun bulletBlock(bullet: String, head: String, body: List<String>): Threa
         val result = resultLines(body)
         return ThreadBlock.Tool(name, args, result, failed = false, change = change)
     }
-    val text = (listOf(head) + dedent(body)).joinToString("\n").trim()
+    // Claude reserves two columns for the bullet. Further spaces belong to the example.
+    val text = (listOf(head) + dedent(body, maxPad = 2)).joinToString("\n").trim()
     return ThreadBlock.Message(text)
 }
 
@@ -692,13 +693,28 @@ private fun opencodeThread(lines: List<String>): AgentThread {
         while (message.isNotEmpty() && message.last().isEmpty()) message.removeAt(message.size - 1)
         // The lines keep their indent under the first line, for example the lines of code in a message.
         // A line with 1 more blank than the first line is a new line of the text, not an indent.
-        val text = dedent(message).map { if (it.startsWith(" ") && !it.startsWith("  ")) it.drop(1) else it }
+        var fence: String? = null
+        val text = dedent(message).map { row ->
+            val line = if (fence == null && row.startsWith(" ") && !row.startsWith("  ")) row.drop(1) else row
+            fence = nextFence(line, fence)
+            line
+        }
         if (text.isNotEmpty()) blocks += ThreadBlock.Message(text.joinToString("\n"))
         message.clear()
     }
     var i = 0
+    var fence: String? = null
     while (i < end) {
         val line = lines[i]
+        // A shell example in a message is not a tool call.
+        if (ocFooter.matches(line)) fence = null
+        val inCode = fence != null
+        fence = nextFence(line, fence)
+        if (inCode || fence != null) {
+            message += line
+            i++
+            continue
+        }
         val panel = ocPanel(line)
         if (panel != null) {
             flushMessage()
@@ -977,8 +993,20 @@ private fun opencodeAsk(lines: List<String>, maxLines: Int): AgentAsk? {
     }
 }
 
-/** A part of a message: text, or a table that the agent drew with box characters. */
-data class MessagePart(val text: String, val table: Boolean)
+/** A code block has a language, or an empty string for an unlabeled block. */
+data class MessagePart(val text: String, val table: Boolean = false, val language: String? = null, val heading: Boolean = false)
+
+private val fenceStart = Regex("""(`{3,}|~{3,})\s*([\w.+#-]*)""")
+private val messageHeading = Regex("""#{1,6}\s+(\S.*)""")
+
+// A terminal can draw code with an indent instead of the Markdown fence.
+private val exampleStart = Regex("""^(?:\$ |[\w.]+\(|(?:fun|class|def|const|let|var|import|return|export|function)\s|[\[{]$)""")
+
+private fun nextFence(line: String, fence: String?): String? {
+    val t = line.trim()
+    if (fence == null) return fenceStart.matchEntire(t)?.groupValues?.get(1)
+    return if (t.startsWith(fence) && t.all { it == fence[0] }) null else fence
+}
 
 /** The first character of a row of a table that Claude Code draws. */
 private const val TABLE_EDGES = "┌├└│╭╰┏┣┗┃╔╠╚║"
@@ -989,28 +1017,69 @@ private fun isTableRow(line: String): Boolean {
     return t.length > 1 && t[0] in TABLE_EDGES && t.drop(1).any { it in "│┃║┐┤┘┬┼┴╮╯┓┫┛╗╣╝" }
 }
 
-/**
- * Splits the text of a message into text and tables. A table keeps its
- * rows as they are, because its columns line up only in a mono font.
- */
+private val pipeRule = Regex(""":?-{3,}:?""")
+
+private fun pipeCells(row: String): List<String>? {
+    val t = row.trim()
+    if (!t.startsWith('|') || !t.endsWith('|') || t.length < 3 || "\\|" in t) return null
+    return t.substring(1, t.lastIndex).split('|').map { it.trim() }
+}
+
+/** Only a header with a matching separator starts a Markdown table. */
+private fun pipeHeader(lines: List<String>, at: Int): Boolean {
+    val rule = lines.getOrNull(at + 1)?.let(::pipeCells) ?: return false
+    return rule.size >= 2 && rule.all(pipeRule::matches) && pipeCells(lines[at])?.size == rule.size
+}
+
+/** Keep code literal, even when a stream has not sent its closing fence yet. */
 fun messageParts(text: String): List<MessagePart> {
     val out = ArrayList<MessagePart>()
-    val run = ArrayList<String>()
-    var table = false
-    fun flush() {
-        val t = if (table) run.joinToString("\n") else run.joinToString("\n").trim('\n')
-        if (t.isNotBlank()) out += MessagePart(t, table)
-        run.clear()
+    val lines = text.lines()
+    var start = 0
+    var i = 0
+    fun prose() {
+        val part = lines.subList(start, i).joinToString("\n").trim('\n')
+        if (part.isNotBlank()) out += MessagePart(part)
     }
-    for (l in text.split('\n')) {
-        val row = isTableRow(l)
-        if (row != table) {
-            flush()
-            table = row
+    while (i < lines.size) {
+        val line = lines[i].trim()
+        val fence = fenceStart.matchEntire(line)
+        val title = messageHeading.matchEntire(line)
+        when {
+            fence != null -> {
+                prose()
+                val from = ++i
+                while (i < lines.size && nextFence(lines[i], fence.groupValues[1]) != null) i++
+                if (i > from) out += MessagePart(lines.subList(from, i).joinToString("\n"), language = fence.groupValues[2])
+                else if (i == lines.size) out += MessagePart(line)
+                if (i < lines.size) i++
+            }
+            lines[i].startsWith("  ") && i > 0 && (lines[i - 1].isBlank() || lines[i - 1].endsWith(':')) && exampleStart.containsMatchIn(line) -> {
+                prose()
+                val from = i++
+                while (i < lines.size && (lines[i].startsWith("  ") || lines[i].isBlank())) i++
+                out += MessagePart(dedent(lines.subList(from, i)).joinToString("\n"), language = "")
+            }
+            title != null -> {
+                prose()
+                out += MessagePart(title.groupValues[1], heading = true)
+                i++
+            }
+            isTableRow(line) || line.startsWith('|') && pipeHeader(lines, i) -> {
+                prose()
+                val from = i++
+                val pipes = line.startsWith('|')
+                while (i < lines.size && (if (pipes) lines[i].trimStart().startsWith('|') else isTableRow(lines[i]))) i++
+                out += MessagePart(lines.subList(from, i).joinToString("\n"), table = true)
+            }
+            else -> {
+                i++
+                continue
+            }
         }
-        run += l
+        start = i
     }
-    flush()
+    prose()
     return out
 }
 
@@ -1025,6 +1094,12 @@ private const val TABLE_BARS = "│┃║"
  * header when a rule follows it.
  */
 fun parseTable(text: String): List<List<String>>? {
+    if (text.trimStart().startsWith('|')) {
+        val lines = text.lines()
+        if (!pipeHeader(lines, 0)) return null
+        val rows = lines.filterIndexed { i, _ -> i != 1 }.map { pipeCells(it) ?: return null }
+        return rows.takeIf { rows.all { it.size == rows.first().size } }
+    }
     val rows = ArrayList<List<String>>()
     var parts: MutableList<MutableList<String>>? = null
     fun flush() {
