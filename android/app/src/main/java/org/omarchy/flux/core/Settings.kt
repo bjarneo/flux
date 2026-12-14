@@ -84,7 +84,7 @@ class Settings(context: Context) {
 
     /** Opens the fingerprint prompt at once when an approval arrives. It needs Android 12 or later. */
     var approveAtOnce: Boolean
-        get() = prefs.getBoolean("approveAtOnce", false)
+        get() = prefs.getBoolean("approveAtOnce", true)
         set(v) = prefs.edit().putBoolean("approveAtOnce", v).apply()
 
     /** The time of the last local clipboard change, in milliseconds. */
