@@ -35,10 +35,15 @@ import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -57,6 +62,7 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
@@ -68,15 +74,19 @@ import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.delay
 import org.omarchy.flux.core.AgentAsk
 import org.omarchy.flux.core.AgentChoice
 import org.omarchy.flux.core.AgentStatus
+import org.omarchy.flux.core.Android
+import org.omarchy.flux.core.FluxCore
 import org.omarchy.flux.core.DiffFile
 import org.omarchy.flux.core.DiffLineKind
 import org.omarchy.flux.core.TermLine
@@ -278,12 +288,13 @@ internal fun AskChoice(c: AgentChoice, primary: Boolean, enabled: Boolean, heigh
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        BasicText(c.key, style = TextStyle(color = ink.copy(alpha = 0.65f), fontSize = size.sp, lineHeight = line, fontFamily = Mono, fontWeight = FontWeight.Bold, lineHeightStyle = FullLines))
+        val secondary = if (primary) ink else Tn.sub
+        BasicText(c.key, style = TextStyle(color = secondary, fontSize = size.sp, lineHeight = line, fontFamily = Mono, fontWeight = FontWeight.Bold, lineHeightStyle = FullLines))
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             BasicText(c.label, style = TextStyle(color = ink, fontSize = size.sp, lineHeight = line, fontWeight = FontWeight.Medium, lineHeightStyle = FullLines))
             // The description of a choice of a question, under its label.
             if (c.detail.isNotEmpty()) {
-                BasicText(c.detail, style = TextStyle(color = ink.copy(alpha = 0.72f), fontSize = (size - 1.5f).sp, lineHeight = ((size - 1.5f) * 1.3f).sp, lineHeightStyle = FullLines))
+                BasicText(c.detail, style = TextStyle(color = secondary, fontSize = (size - 1.5f).sp, lineHeight = ((size - 1.5f) * 1.3f).sp, lineHeightStyle = FullLines))
             }
         }
     }
@@ -344,16 +355,47 @@ internal fun LivePill(on: Boolean, onClick: () -> Unit) {
 /** A token that looks like a file path or a file name, or code in backticks. */
 private val codeToken = Regex("""`[^`\n]+`|(?<![\w/.-])(?:[\w.-]+/)+[\w.-]*\w|(?<![\w/.-])[\w-]+(?:\.[\w-]+)*\.(?:sql|rb|ts|tsx|js|jsx|mjs|py|go|rs|kt|kts|swift|java|c|h|cpp|md|json|toml|yaml|yml|sh|css|scss|html|txt|lock|xml|qml)\b""")
 
-/** A message of the agent: body text, with paths and code in mono on a tile. A table shows in mono, see [ThreadTable]. */
+private val inlineToken = Regex("""`[^`\n]+`|\*\*([^*\n]+)\*\*""")
+
+/** The agent can mix prose, source code, and tables in a single answer. */
 @Composable
 internal fun ThreadMessage(text: String) {
     val parts = remember(text) { messageParts(text) }
-    if (parts.size == 1 && !parts[0].table) {
-        MessageText(parts[0].text)
-        return
-    }
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        for (p in parts) if (p.table) ThreadTable(p.text) else MessageText(p.text)
+        for (p in parts) when {
+            p.language != null -> ThreadCode(p.text, p.language)
+            p.table -> ThreadTable(p.text)
+            else -> MessageText(p.text, p.heading)
+        }
+    }
+}
+
+/** Copy the source as shown, without the language label or the fence. */
+@Composable
+private fun ThreadCode(text: String, language: String) {
+    val context = LocalContext.current
+    var copied by remember(text) { mutableStateOf(false) }
+    LaunchedEffect(copied) {
+        if (copied) {
+            delay(1800)
+            copied = false
+        }
+    }
+    Column(Modifier.fillMaxWidth().clip(TileShape).background(Tn.offTile).border(1.dp, Tn.line, TileShape)) {
+        Row(Modifier.fillMaxWidth().background(Tn.tile).padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            T(language.ifEmpty { "Code" }, Modifier.weight(1f), size = 12, color = Tn.sub, weight = FontWeight.Medium,
+                family = if (language.isEmpty()) FontFamily.Default else Mono)
+            IconButton(onClick = {
+                copied = Android.setClipboard(context, text)
+                if (!copied) FluxCore.toast("Could not copy the code. Select the lines to copy.")
+            }) {
+                if (copied) Sym(Ic.check, "Code copied", tint = Tn.green, size = 20.dp)
+                else Sym(Ic.copy, "Copy code", tint = Tn.blue, size = 20.dp)
+            }
+        }
+        SelectionContainer {
+            LineText(text, Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp), size = 13f, lineHeight = 1.45f, family = Mono)
+        }
     }
 }
 
@@ -374,9 +416,8 @@ private val TABLE_CELL_PAD = PaddingValues(horizontal = 10.dp, vertical = 7.dp)
  */
 @Composable
 private fun ThreadTable(text: String) {
-    val shape = RoundedCornerShape(12.dp)
     val rows = remember(text) { parseTable(text) }
-    val frame = Modifier.fillMaxWidth().clip(shape).background(Tn.offTile).border(1.dp, Tn.line, shape)
+    val frame = Modifier.clip(TileShape).background(Tn.offTile).border(1.dp, Tn.line, TileShape)
     if (rows == null) {
         Box(frame.horizontalScroll(rememberScrollState())) {
             SelectionContainer {
@@ -402,13 +443,14 @@ private fun ThreadTable(text: String) {
     }
     Box(frame.horizontalScroll(rememberScrollState())) {
         SelectionContainer {
-            Column {
+            val total = widths.fold(0.dp) { a, w -> a + w } + (widths.size - 1).dp
+            Column(Modifier.width(total)) {
                 rows.forEachIndexed { r, row ->
-                    if (r > 0) Box(Modifier.width(widths.fold(0.dp) { a, w -> a + w } + (widths.size - 1).dp).height(1.dp).background(Tn.line))
+                    if (r > 0) Box(Modifier.fillMaxWidth().height(1.dp).background(Tn.line))
                     Row(Modifier.height(IntrinsicSize.Min).then(if (r == 0) Modifier.background(Tn.tile) else Modifier)) {
                         row.forEachIndexed { c, cell ->
                             if (c > 0) Box(Modifier.width(1.dp).fillMaxHeight().background(Tn.line))
-                            BasicText(cell, Modifier.width(widths[c]).padding(TABLE_CELL_PAD), style = if (r == 0) head else style)
+                            BasicText(cell, Modifier.width(widths[c]).padding(TABLE_CELL_PAD).semantics { if (r == 0) heading() }, style = if (r == 0) head else style)
                         }
                     }
                 }
@@ -419,23 +461,37 @@ private fun ThreadTable(text: String) {
 
 /** The text of a message, with paths and code in mono on a tile. */
 @Composable
-private fun MessageText(text: String) {
+private fun MessageText(text: String, heading: Boolean) {
     val tile = Tn.tile
     val styled = remember(text, tile) {
         buildAnnotatedString {
+            val code = SpanStyle(fontFamily = Mono, fontSize = 12.sp, background = tile)
+            fun prose(value: String) {
+                var at = 0
+                for (m in codeToken.findAll(value)) {
+                    append(value.substring(at, m.range.first))
+                    withStyle(code) { append(m.value.removeSurrounding("`")) }
+                    at = m.range.last + 1
+                }
+                append(value.substring(at))
+            }
             var at = 0
-            for (m in codeToken.findAll(text)) {
-                append(text.substring(at, m.range.first))
-                withStyle(SpanStyle(fontFamily = Mono, fontSize = 12.sp, background = tile)) {
-                    append(" " + m.value.removeSurrounding("`") + " ")
+            for (m in inlineToken.findAll(text)) {
+                prose(text.substring(at, m.range.first))
+                if (m.value.startsWith('`')) {
+                    withStyle(code) { append(m.value.removeSurrounding("`")) }
+                } else {
+                    withStyle(SpanStyle(fontWeight = FontWeight.SemiBold)) { prose(m.groupValues[1]) }
                 }
                 at = m.range.last + 1
             }
-            append(text.substring(at))
+            prose(text.substring(at))
         }
     }
     SelectionContainer {
-        LineText(styled, Modifier.fillMaxWidth().padding(horizontal = 2.dp), size = 14f, lineHeight = 1.5f)
+        val m = Modifier.fillMaxWidth().padding(horizontal = 2.dp)
+        if (heading) LineText(styled, m.semantics { heading() }, size = 16f, lineHeight = 1.35f, weight = FontWeight.SemiBold)
+        else LineText(styled, m, size = 14f, lineHeight = 1.5f)
     }
 }
 
@@ -448,20 +504,28 @@ private fun MessageText(text: String) {
 internal fun ThreadTool(b: ThreadBlock.Tool, running: Boolean, open: Boolean, onToggle: () -> Unit) {
     val shape = RoundedCornerShape(12.dp)
     val hasResult = b.result.isNotEmpty()
-    val args = b.args.ifBlank { b.result.firstOrNull().orEmpty() }
+    val args = b.args.ifBlank { if (open) "" else b.result.firstOrNull().orEmpty() }
+    val toggle = if (!hasResult) Modifier else Modifier
+        .clickable(onClickLabel = if (open) "Hide the result" else "Show the result", role = Role.Button, onClick = onToggle)
+        .semantics { stateDescription = if (open) "Expanded" else "Collapsed" }
     Column(
-        Modifier.fillMaxWidth().clip(shape).background(Tn.offTile).border(1.dp, Tn.line, shape)
-            .clickable(enabled = hasResult, onClickLabel = if (open) "Hide the result" else "Show the result", role = Role.Button, onClick = onToggle)
-            .padding(horizontal = 12.dp),
+        Modifier.fillMaxWidth().clip(shape).background(Tn.offTile).border(1.dp, Tn.line, shape),
     ) {
-        Row(Modifier.fillMaxWidth().heightIn(min = 42.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).then(toggle).padding(horizontal = 12.dp, vertical = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
             when {
-                running -> RingSpinner(13.dp, color = Tn.blue)
                 b.failed -> Sym(Ic.close, "Failed", tint = Tn.red, size = 16.dp)
+                running -> RingSpinner(16.dp, Modifier.semantics { contentDescription = "Running" })
                 else -> Sym(Ic.check, "Done", tint = Tn.green, size = 16.dp)
             }
-            T(b.name, size = 12, weight = FontWeight.Bold, family = Mono, maxLines = 1)
-            T(args, Modifier.weight(1f), size = 12, color = Tn.sub, family = Mono, maxLines = 1)
+            val label = buildAnnotatedString {
+                withStyle(SpanStyle(color = Tn.text, fontWeight = FontWeight.Bold)) { append(b.name) }
+                if (args.isNotEmpty()) append("  $args")
+            }
+            SelectionContainer(Modifier.weight(1f)) {
+                LineText(label, size = 12f, lineHeight = 1.45f, color = Tn.sub, family = Mono,
+                    maxLines = if (hasResult && !open) 2 else Int.MAX_VALUE)
+            }
             if (hasResult) Sym(if (open) Ic.collapse else Ic.expand, tint = Tn.sub, size = 18.dp)
         }
         if (open && hasResult) {
@@ -481,8 +545,9 @@ internal fun ThreadTool(b: ThreadBlock.Tool, running: Boolean, open: Boolean, on
                     }
                 }
             }
+            Box(Modifier.fillMaxWidth().height(1.dp).background(Tn.line))
             SelectionContainer {
-                LineText(result, Modifier.padding(start = 26.dp, bottom = 12.dp), size = 12f, lineHeight = 1.45f, color = Tn.sub, family = Mono)
+                LineText(result, Modifier.padding(horizontal = 12.dp, vertical = 10.dp), size = 12f, lineHeight = 1.45f, color = Tn.sub, family = Mono)
             }
         }
     }
@@ -507,7 +572,7 @@ internal fun ThreadChanges(b: ThreadBlock.Changes, onReview: (() -> Unit)?) {
         }
         for (f in b.files) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                LineText(f.path, Modifier.weight(1f), size = 11f, lineHeight = MONO_LINE, color = Tn.sub, family = Mono, maxLines = 1)
+                LineText(f.path, Modifier.weight(1f), size = 12f, lineHeight = MONO_LINE, color = Tn.sub, family = Mono)
                 LineText("+${f.added}", size = 11f, lineHeight = MONO_LINE, color = Tn.green, family = Mono)
                 if (f.removed > 0) LineText("−${f.removed}", size = 11f, lineHeight = MONO_LINE, color = Tn.red, family = Mono)
             }
@@ -541,7 +606,7 @@ internal fun ThreadYou(text: String, meta: String?) {
 @Composable
 internal fun ThreadWaiting() {
     val turn = when {
-        !rememberSplitWindow() -> 0f
+        !sideDock() -> 0f
         LocalLayoutDirection.current == LayoutDirection.Ltr -> -90f
         else -> 90f
     }
@@ -593,11 +658,12 @@ internal const val EARLIER_FOLD_LINES = 6
 internal fun ThreadEarlier(lines: List<TermLine>, open: Boolean, onToggle: () -> Unit) {
     val shape = RoundedCornerShape(12.dp)
     Column(
-        Modifier.fillMaxWidth().clip(shape).background(Tn.offTile).border(1.dp, Tn.line, shape)
-            .clickable(onClickLabel = if (open) "Hide the earlier output" else "Show the earlier output", role = Role.Button, onClick = onToggle),
+        Modifier.fillMaxWidth().clip(shape).background(Tn.offTile).border(1.dp, Tn.line, shape),
     ) {
         Row(
-            Modifier.fillMaxWidth().heightIn(min = 42.dp).padding(horizontal = 12.dp),
+            Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                .clickable(onClickLabel = if (open) "Hide the earlier output" else "Show the earlier output", role = Role.Button, onClick = onToggle)
+                .semantics { stateDescription = if (open) "Expanded" else "Collapsed" }.padding(horizontal = 12.dp),
             horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -650,7 +716,7 @@ internal fun ChangesSheet(files: List<DiffFile>?, problem: String?, truncated: B
                     T("−${files.sumOf { it.removed }}", size = 12, color = Tn.red, family = Mono)
                 }
                 Box(
-                    Modifier.size(44.dp).clip(CircleShape).clickable(onClickLabel = "Close", role = Role.Button, onClick = onDismiss)
+                    Modifier.size(48.dp).clip(CircleShape).clickable(onClickLabel = "Close", role = Role.Button, onClick = onDismiss)
                         .semantics { contentDescription = "Close" },
                     contentAlignment = Alignment.Center,
                 ) { Sym(Ic.close, tint = Tn.sub, size = 22.dp) }

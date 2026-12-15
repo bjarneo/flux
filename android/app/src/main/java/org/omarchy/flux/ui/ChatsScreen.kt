@@ -1,11 +1,13 @@
 package org.omarchy.flux.ui
 
 import android.content.Context
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -18,10 +20,12 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
@@ -35,10 +39,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -77,10 +85,10 @@ import org.omarchy.flux.core.UiState
 import org.omarchy.flux.core.agentsOfPickedSessions
 import org.omarchy.flux.core.chatList
 import org.omarchy.flux.core.inScope
+import org.omarchy.flux.core.newAgentTarget
 import org.omarchy.flux.core.needsEmptyLine
 import org.omarchy.flux.core.showsWake
 import org.omarchy.flux.core.stripComputers
-import org.omarchy.flux.core.target
 
 /** The first time that the list showed each row whose start is not known. It lives as long as the app process. */
 private val listClock = SeenClock()
@@ -125,26 +133,35 @@ fun ChatsScreen(
     var query by rememberSaveable { mutableStateOf("") }
     var searching by rememberSaveable { mutableStateOf(false) }
     val shownApproval = approval ?: if (demoShown()) DebugInbox.approval() else null
-    val list = remember(devices, shownApproval, log, query, scope) {
-        chatList(devices, shownApproval, log, listClock, System.currentTimeMillis(), query).inScope(scope)
+    val all = remember(devices, shownApproval, log, query) {
+        chatList(devices, shownApproval, log, listClock, System.currentTimeMillis(), query)
     }
+    val list = remember(all, scope) { all.inScope(scope) }
+    val elsewhere = all.needs.size - list.needs.size
     val paired = devices.any { it.paired }
-    // The + key starts an agent or a terminal on a computer that lets this phone control herdr.
+    val results = rememberLazyListState()
+    val focus = LocalFocusManager.current
+    var focusSearch by remember { mutableStateOf(false) }
+    fun closeSearch() {
+        focus.clearFocus()
+        searching = false
+        query = ""
+    }
+    BackHandler(enabled = active && searching && selected == null) { closeSearch() }
+    LaunchedEffect(paired) { if (!paired && searching) closeSearch() }
+    // The + key starts an agent or a terminal on the computer in scope. The page of the computer shows why it cannot start one.
     val newAgent = {
-        val t = target(null, devices) { it.herdr?.anyRunning == true && it.herdr.control }
-        if (t is org.omarchy.flux.core.Target.None && t.device == null) {
-            FluxCore.toast("No computer lets this phone start an agent. To turn on Agent control, open Flux on a computer and use the Access card.")
-        } else {
-            picker.run(t, "Start an agent on") { actions.open(Route(it.id, NEW_PANE_PAGE)) }
-        }
+        picker.run(newAgentTarget(scope, devices), "Start an agent on") { actions.open(Route(it.id, NEW_PANE_PAGE)) }
     }
     Column(Modifier.fillMaxSize().imePadding()) {
         Box(Modifier.statusBarsPadding()) {
             ChatsTopBar(
                 devices, scope, onScope, onUnpair, paired, searching,
                 onSearch = {
-                    searching = !searching
-                    if (!searching) query = ""
+                    if (searching) closeSearch() else {
+                        focusSearch = true
+                        searching = true
+                    }
                 },
                 onSettings = onSettings, onNew = newAgent,
             )
@@ -155,7 +172,17 @@ fun ChatsScreen(
             ) { PairGuide(state, actions) }
             return@Column
         }
-        if (searching) SearchField(query, { query = it }, Modifier.padding(start = 10.dp, end = 10.dp, top = 2.dp, bottom = 8.dp))
+        if (searching) {
+            val requester = remember { FocusRequester() }
+            LaunchedEffect(requester) {
+                if (focusSearch) requester.requestFocus()
+                focusSearch = false
+            }
+            SearchField(query, {
+                query = it
+                results.requestScrollToItem(0)
+            }, Modifier.padding(start = 10.dp, end = 10.dp, top = 2.dp, bottom = 8.dp).focusRequester(requester))
+        }
         val context = LocalContext.current
         // The cards of Needs you name their computer when 2 computers have agents, also when 1 is not reachable.
         val withAgents = devices.count { it.paired && it.herdr?.anyRunning == true }
@@ -164,15 +191,18 @@ fun ChatsScreen(
         val strips = if (query.isBlank()) stripComputers(devices).filter { scope == null || it.id == scope } else emptyList()
         val agentRows = if (query.isBlank()) agentsOfPickedSessions(list.agents, devices) { HerdrSessionPrefs.picked(context, it) } else list.agents
         // With no search, a list with nothing that needs the user says so.
-        val showEmpty = query.isBlank() && list.needs.isEmpty()
+        val showEmpty = query.isBlank() && list.needs.isEmpty() && elsewhere == 0
         LazyColumn(
             Modifier.weight(1f).fillMaxWidth(),
+            state = results,
             contentPadding = PaddingValues(start = 10.dp, end = 10.dp, bottom = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             item(key = "notices") {
                 // The rows of the computers show which computers are not reachable. With none online, the notice tells the next step.
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) { ChatNotices(notices, actions, offline = notices.reach.noneOnline) }
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    ChatNotices(notices.copy(elsewhere = elsewhere), actions, offline = notices.reach.noneOnline)
+                }
             }
             if (list.needs.isNotEmpty()) {
                 item(key = "h-needs") { SectionHead("Needs you", "${list.needs.size}", Tn.red, first = true) }
@@ -196,9 +226,13 @@ fun ChatsScreen(
                 item(key = "h-computers") { SectionHead("Computers", null, Tn.sub, first = list.needs.isEmpty() && !showEmpty && agentRows.isEmpty() && strips.isEmpty()) }
                 items(list.computers, key = { it.key }) { r -> ComputerChatRow(r, context, actions, selected) }
             }
-            if (list.isEmpty && query.isNotBlank()) {
+            if (list.isEmpty && query.isNotBlank() && elsewhere == 0) {
                 item(key = "none") {
-                    T("No chat holds \"${query.trim()}\".", Modifier.fillMaxWidth().padding(top = 24.dp), size = 13, color = Tn.sub, align = TextAlign.Center)
+                    Column(Modifier.fillMaxWidth().padding(top = 24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                        T("No matches", size = 16, weight = FontWeight.SemiBold)
+                        T("Try another agent, project, computer, or file.", Modifier.padding(top = 6.dp), size = 14, color = Tn.sub, align = TextAlign.Center)
+                        if (scope != null) FluxButton("Search all computers", actions.showAll, kind = ButtonKind.Text)
+                    }
                 }
             }
         }
@@ -233,32 +267,35 @@ private fun ChatsTopBar(
     onSettings: () -> Unit,
     onNew: () -> Unit,
 ) {
-    Row(
-        Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(start = 14.dp, end = 6.dp),
-        horizontalArrangement = Arrangement.spacedBy(2.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        T(
-            "Chats",
-            Modifier.padding(end = 6.dp).semantics { heading() },
-            size = 20, weight = FontWeight.SemiBold, maxLines = 1,
-        )
-        if (paired) {
-            ScopeChip(devices, scope, onScope, Modifier.weight(1f), compact = true, onUnpair = onUnpair)
-        } else {
-            Box(Modifier.weight(1f))
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val stacked = paired && maxWidth < 160.dp + 214.dp * LocalDensity.current.fontScale
+        Column {
+            Row(
+                Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(start = 14.dp, end = 6.dp),
+                horizontalArrangement = Arrangement.spacedBy(2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                T("Chats", Modifier.padding(end = 6.dp).semantics { heading() }, size = 20, weight = FontWeight.SemiBold, maxLines = 1)
+                if (paired && !stacked) {
+                    ScopeChip(devices, scope, onScope, Modifier.weight(1f), compact = true, onUnpair = onUnpair)
+                } else {
+                    Box(Modifier.weight(1f))
+                }
+                if (paired) BarKey(if (searching) Ic.close else Ic.search, if (searching) "Close the search" else "Search", onClick = onSearch)
+                BarKey(Ic.settings, "Settings", onClick = onSettings)
+                if (paired) BarKey(Ic.add, "New agent or terminal", fill = true, onClick = onNew)
+            }
+            if (stacked) ScopeChip(devices, scope, onScope, Modifier.padding(horizontal = TiledGutter), onUnpair = onUnpair)
         }
-        if (paired) BarKey(if (searching) Ic.close else Ic.search, if (searching) "Close the search" else "Search", onClick = onSearch)
-        BarKey(Ic.settings, "Settings", onClick = onSettings)
-        if (paired) BarKey(Ic.add, "New agent or terminal", fill = true, onClick = onNew)
     }
 }
 
-/** The search field of the list: 44 dp high, on `tile` with a `line` border, with Clear while it holds text. */
+/** Search filters the list as the user types. The keyboard action reveals the results. */
 @Composable
 private fun SearchField(value: String, onValue: (String) -> Unit, modifier: Modifier) {
     val shape = RoundedCornerShape(22.dp)
     var focused by remember { mutableStateOf(false) }
+    val focus = LocalFocusManager.current
     BasicTextField(
         value = value,
         onValueChange = onValue,
@@ -268,9 +305,10 @@ private fun SearchField(value: String, onValue: (String) -> Unit, modifier: Modi
         cursorBrush = SolidColor(Tn.blue),
         singleLine = true,
         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+        keyboardActions = KeyboardActions(onSearch = { focus.clearFocus() }),
         decorationBox = { inner ->
             Row(
-                Modifier.fillMaxWidth().heightIn(min = 44.dp).clip(shape).background(Tn.tile).border(1.dp, if (focused) Tn.blue else Tn.line, shape)
+                Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(shape).background(Tn.tile).border(1.dp, if (focused) Tn.blue else Tn.line, shape)
                     .padding(start = 14.dp, end = if (value.isEmpty()) 14.dp else 2.dp),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -280,13 +318,7 @@ private fun SearchField(value: String, onValue: (String) -> Unit, modifier: Modi
                     if (value.isEmpty()) T("Search agents, computers, files", Modifier.clearAndSetSemantics {}, size = 14, color = Tn.sub, maxLines = 1)
                     inner()
                 }
-                if (value.isNotEmpty()) {
-                    Box(
-                        Modifier.size(40.dp).clip(CircleShape).clickable(onClickLabel = "Clear the search", role = Role.Button) { onValue("") }
-                            .semantics { contentDescription = "Clear the search" },
-                        contentAlignment = Alignment.Center,
-                    ) { Sym(Ic.close, tint = Tn.sub, size = 20.dp) }
-                }
+                if (value.isNotEmpty()) ClearKey({ onValue("") }, "Clear the search")
             }
         },
     )

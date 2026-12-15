@@ -17,8 +17,8 @@ class ApproveAtOnceTest {
     ) = ApproveAtOnce.shouldOpen(enabled, kind, sdk, resumed, focused, requestId, openedFor)
 
     @Test
-    fun theSwitchIsOffByDefault() {
-        assertFalse(UiState().approveAtOnce)
+    fun theSwitchIsOnByDefault() {
+        assertTrue(UiState().approveAtOnce)
     }
 
     @Test

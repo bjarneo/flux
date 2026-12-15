@@ -52,7 +52,7 @@ internal fun AgentNeedsCard(r: AgentRow, device: DeviceUi?, many: Boolean, actio
     val context = LocalContext.current
     val demo = isDemo(r.deviceId)
     val pane = r.agent.pane
-    var dialog by remember(r.deviceId, pane) {
+    var dialog by remember(r.deviceId, pane, r.at) {
         mutableStateOf<AgentDialog?>(
             if (demo) device?.herdrOutput?.takeIf { it.pane == pane }?.let { parseDialog(it, System.currentTimeMillis()) } else AgentDialogs.latest(r.deviceId, pane),
         )
@@ -67,7 +67,7 @@ internal fun AgentNeedsCard(r: AgentRow, device: DeviceUi?, many: Boolean, actio
     val open = { actions.open(Route(r.deviceId, "$AGENT_PAGE$pane")) }
     val shape = RoundedCornerShape(12.dp)
     Column(
-        Modifier.fillMaxWidth().clip(shape).background(Tn.tile).border(1.dp, Tn.red, shape)
+        Modifier.fillMaxWidth().clip(shape).background(Tn.tile).border(2.dp, Tn.red, shape)
             .clickable(onClickLabel = "Open the chat", role = Role.Button, onClick = open)
             .padding(horizontal = 14.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -78,11 +78,15 @@ internal fun AgentNeedsCard(r: AgentRow, device: DeviceUi?, many: Boolean, actio
         ) {
             T(card.title, size = 16, weight = FontWeight.SemiBold, maxLines = 2)
             // With agents on more than 1 computer, the card names its computer.
-            if (many) T(r.computer, size = 12, color = Tn.sub, family = Mono, maxLines = 1)
-            if (card.question.isNotEmpty()) T(card.question, size = 14, color = Tn.sub, maxLines = 3, lineHeight = 1.3f)
+            if (many || card.dim) {
+                val source = if (card.dim) "${r.computer} · Not reachable" else r.computer
+                T(source, size = 12, color = Tn.sub, family = Mono)
+            }
+            if (card.question.isNotEmpty()) T(card.question, size = 14, color = Tn.sub, lineHeight = 1.35f)
         }
+        dialog?.lines?.takeIf { it.isNotEmpty() }?.let { CodeLines(it) }
         if (card.keys.isNotEmpty()) {
-            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 for (c in card.keys) {
                     AskChoice(c, primary = false, enabled = !card.dim && !busy, height = 48.dp, size = 14f) {
                         // A closed link takes no answer. This guard also stops a tap that races the dim.

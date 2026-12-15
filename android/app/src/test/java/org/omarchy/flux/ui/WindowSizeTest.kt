@@ -26,6 +26,16 @@ class WindowSizeTest {
     }
 
     @Test
+    fun theListAndDockSplitOnlyWhenEachPaneFits() {
+        assertTrue(isWideWindow(720.dp, 540.dp))
+        assertTrue(fitsSideDock(850.dp, 1f))
+        assertTrue(isSplitWindow(1024.dp, 768.dp))
+        assertFalse(fitsSideDock(563.dp, 1f))
+        assertTrue(fitsSideDock(819.dp, 1f))
+        assertFalse(fitsSideDock(819.dp, 2f))
+    }
+
+    @Test
     fun aPhoneInLandscapeIsWideWithNoSecondPart() {
         assertTrue(isWideWindow(891.dp, 411.dp))
         assertFalse(isSplitWindow(891.dp, 411.dp))

@@ -100,15 +100,23 @@ internal fun isWideWindow(width: Dp, height: Dp): Boolean = width >= WideWindow 
 /** The rule of [rememberSplitWindow] for a window of [width] by [height]. */
 internal fun isSplitWindow(width: Dp, height: Dp): Boolean = isWideWindow(width, height) && height >= TallWindow
 
+/** A nested chat needs room for both the transcript and its controls after the rail and list. */
+internal val LocalChatWidth = compositionLocalOf<Dp?> { null }
+
+internal fun fitsSideDock(width: Dp, fontScale: Float): Boolean = width >= 720.dp * fontScale.coerceIn(1f, 1.4f)
+
+@Composable
+internal fun sideDock(): Boolean = LocalChatWidth.current?.let { fitsSideDock(it, LocalDensity.current.fontScale) } ?: rememberSplitWindow()
+
 /**
  * True for a wide window that is also tall enough for a second part, such
  * as the side part of the shell or the controls column of the dock. A phone
  * in landscape is wide but short, so it has no second part.
  */
 @Composable
-fun rememberSplitWindow(): Boolean {
+fun rememberSplitWindow(minWidth: Dp = WideWindow): Boolean {
     val size = LocalWindowInfo.current.containerSize
-    return with(LocalDensity.current) { isSplitWindow(size.width.toDp(), size.height.toDp()) }
+    return with(LocalDensity.current) { size.width.toDp() >= minWidth && isSplitWindow(size.width.toDp(), size.height.toDp()) }
 }
 
 /** The lowest window height of the medium and expanded height classes. */
@@ -238,8 +246,8 @@ fun ScopeChip(
             contentAlignment = Alignment.CenterStart,
         ) {
             Row(
-                Modifier.padding(start = 12.dp, end = if (compact) 8.dp else 10.dp).clearAndSetSemantics { contentDescription = description },
-                horizontalArrangement = Arrangement.spacedBy(if (compact) 8.dp else 10.dp),
+                Modifier.padding(start = if (compact) 10.dp else 12.dp, end = if (compact) 6.dp else 10.dp).clearAndSetSemantics { contentDescription = description },
+                horizontalArrangement = Arrangement.spacedBy(if (compact) 5.dp else 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 T(name, Modifier.weight(1f, fill = false), size = if (compact) 13 else 14, weight = FontWeight.SemiBold, maxLines = 1)

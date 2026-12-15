@@ -15,11 +15,13 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -56,6 +58,7 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.getValue
@@ -92,6 +95,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.net.toUri
 import androidx.lifecycle.compose.LifecycleResumeEffect
+import kotlinx.coroutines.launch
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import java.util.Calendar
 import kotlinx.coroutines.flow.drop
@@ -248,6 +252,19 @@ internal fun computerContext(d: DeviceUi): String = when {
 @Composable
 private fun ComputerMenu(d: DeviceUi, actions: ChatActions) {
     var open by remember { mutableStateOf(false) }
+    var clear by rememberSaveable(d.id) { mutableStateOf(false) }
+    if (clear) {
+        ConfirmDialog(
+            title = "Clear this chat?",
+            body = "This removes the chat history for ${d.name} from this phone. Your files stay on the phone.",
+            confirm = "Clear chat", onCancel = { clear = false },
+            onConfirm = {
+                clear = false
+                SendLog.clear(d.id)
+            },
+            destructive = true,
+        )
+    }
     val herdr = d.herdr
     Box {
         Box(
@@ -262,7 +279,7 @@ private fun ComputerMenu(d: DeviceUi, actions: ChatActions) {
                 Triple("Get files", Ic.folderOpen) { actions.open(Route(d.id, "browse")) },
                 if (d.herdrSupported && herdr?.terminals == true) Triple("Terminals", Ic.terminal) { actions.open(Route(d.id, AGENTS_PAGE)) } else null,
                 if (d.online && herdr?.anyRunning == true && herdr.control) Triple("New agent or terminal", Ic.add) { actions.open(Route(d.id, NEW_PANE_PAGE)) } else null,
-                Triple("Clear this chat", Ic.delete) { SendLog.clear(d.id) },
+                Triple("Clear this chat", Ic.delete) { clear = true },
             )
             for ((label, icon, action) in items) {
                 DropdownMenuItem(text = { Text(label) }, leadingIcon = { Sym(icon) }, onClick = {
@@ -282,10 +299,10 @@ private fun ComputerMenu(d: DeviceUi, actions: ChatActions) {
  * end.
  */
 @Composable
-internal fun ChatTopBar(title: String, context: String, onBack: () -> Unit, avatar: @Composable () -> Unit, actions: @Composable () -> Unit = {}) {
+internal fun ChatTopBar(title: String, context: String, onBack: () -> Unit, avatar: @Composable () -> Unit, compact: Boolean = false, actions: @Composable () -> Unit = {}) {
     Row(
         Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(start = 2.dp, end = 6.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        horizontalArrangement = Arrangement.spacedBy(if (compact) 4.dp else 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(
@@ -293,10 +310,11 @@ internal fun ChatTopBar(title: String, context: String, onBack: () -> Unit, avat
                 .semantics { contentDescription = "Back" },
             contentAlignment = Alignment.Center,
         ) { Sym(Ic.back, tint = Tn.text, size = 24.dp) }
-        Box(Modifier.clearAndSetSemantics {}) { avatar() }
+        if (!compact) Box(Modifier.clearAndSetSemantics {}) { avatar() }
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            T(title, Modifier.semantics { heading() }, size = 16, weight = FontWeight.SemiBold, maxLines = 1)
-            if (context.isNotEmpty()) LineText(context, size = 11f, lineHeight = MONO_LINE, color = Tn.sub, family = Mono, maxLines = 1)
+            val short = rememberShortWindow()
+            T(title, Modifier.semantics { heading() }, size = 16, weight = FontWeight.SemiBold, maxLines = if (short) 1 else 2)
+            if (context.isNotEmpty()) LineText(context, size = 11f, lineHeight = MONO_LINE, color = Tn.sub, family = Mono, maxLines = if (short) 1 else 2)
         }
         actions()
     }
@@ -406,7 +424,26 @@ private fun ChatThread(chat: List<ChatItem>, bottom: Dp, notices: InboxNotices, 
             }
             ChatNotices(notices, actions)
         }
+        JumpToLatest(scroll, follow, bottom) { follow = true }
     }
+}
+
+/** A tap returns to the last message and follows new output again. */
+@Composable
+internal fun BoxScope.JumpToLatest(scroll: ScrollState, follow: Boolean, bottom: Dp, onFollow: () -> Unit) {
+    val scope = rememberCoroutineScope()
+    val reduce = LocalReduceMotion.current
+    if (follow || !scroll.canScrollForward) return
+    Box(
+        Modifier.align(Alignment.BottomEnd).padding(end = 14.dp, bottom = bottom).size(48.dp).clip(CircleShape)
+            .background(Tn.tileHi).border(1.dp, Tn.dim, CircleShape)
+            .clickable(role = Role.Button) {
+                onFollow()
+                scope.launch { if (reduce) scroll.scrollTo(scroll.maxValue) else scroll.animateScrollTo(scroll.maxValue) }
+            }
+            .semantics { contentDescription = "Show the newest lines" },
+        contentAlignment = Alignment.Center,
+    ) { Sym(Ic.south, tint = Tn.blue, size = 20.dp) }
 }
 
 /**

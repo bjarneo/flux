@@ -20,14 +20,14 @@ On Windows, the Windows Hello PIN can approve. Anyone who knows the PIN can appr
 
 ## Open the fingerprint check at once
 
-On Android, the switch **Open the fingerprint check at once** is off by default.
-Find it in Computers, in the Settings group.
+On Android, the switch **Open the fingerprint check at once** is on by default.
+Find it in Settings, in the Security group.
 When it is on, the fingerprint prompt opens over the approval screen as soon as a `sudo` request arrives.
 The approval screen stays the same.
 Touch the sensor to approve.
 Tap **Cancel** to keep the screen with **Approve** and **Deny**.
 The prompt does not open again for that request.
-A touch on the sensor approves at once. Keep this switch off if you touch the sensor by habit.
+A touch on the sensor approves at once. Turn this switch off if you touch the sensor by habit.
 If the phone has no strong fingerprint, or the sensor is locked, the request fails and the computer asks for the password.
 
 The switch needs Android 12 or later. On Android 10 and 11, it stays off.

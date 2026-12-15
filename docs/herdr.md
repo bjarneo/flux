@@ -86,6 +86,11 @@ The agent screen of Flux for Android and Flux for iOS has these parts:
 - The dock at the bottom shows the question and the choices of a blocked agent, the step of a working agent with **Interrupt**, or the end of a finished turn. The text field and the mic key are under it.
 - When **Agent control** is off on the computer, the dock of Flux for Android says so and names the Access card in Flux on the computer. See [Answer an agent](#answer-an-agent).
 
+On Android, **Needs you** puts requests from reachable computers first. The agent card shows the command or other context that Flux reads above the choices.
+The thread formats Markdown headings, bold text, fenced code, and tables with vertical bars and a header rule.
+To copy one code block, tap its copy key. To copy the recent terminal text, select **Copy output** in the menu.
+In a narrow chat, the menu also holds **Changes** when **Live** takes its place.
+
 Each app also reads these parts of the transcripts:
 
 - Claude Code 2.1 sums up tool calls in 1 line, for example `Read 2 files, ran 3 shell commands`. The thread shows each summary as a tool call. A shell command that runs shows its description, and its result shows the command.
@@ -205,6 +210,7 @@ The live terminal then takes the place of the thread.
 With a computer that supports live input, a key row takes the place of the dock.
 A line above it tells that the keys go straight to the pane.
 The key row has the digits of the choices of a blocked agent, Esc, Tab, Up, Down, Enter, and a keyboard key.
+On a narrow screen, swipe the row sideways to reach more keys. The keyboard key stays in place.
 The keyboard key shows the phone keyboard.
 A tap on the terminal does not open the keyboard.
 The keyboard types directly into the agent, and Return sends Enter.

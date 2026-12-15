@@ -62,7 +62,7 @@ class SettingsGroupsTest {
 
     @Test
     fun securityAndLookShowAStateLine() {
-        val g = groups(UiState())
+        val g = groups(UiState(approveAtOnce = false))
         assertEquals("Fingerprint check at once is off", g.getValue(SettingsGroup.Security).summary)
         assertEquals("Theme follows the computer", g.getValue(SettingsGroup.Look).summary)
         val on = groups(UiState(approveAtOnce = true, theme = ThemeMode.Dark))

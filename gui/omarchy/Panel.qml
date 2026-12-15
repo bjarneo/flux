@@ -61,6 +61,15 @@ Item {
     closingFromHost = false
   }
 
+  // The backend probes the clipboard for an image only while the window
+  // shows. A service from an earlier plugin version has no pasteWatch.
+  Binding {
+    target: root.flux ? root.flux.backend : null
+    property: "pasteWatch"
+    value: window.visible
+    when: !!(root.flux && root.flux.backend && root.flux.backend.pasteWatch !== undefined)
+  }
+
   // Looks for the service while the window shows, 20 times at most.
   Timer {
     interval: 500
