@@ -56,6 +56,9 @@ const val NEW_PANE_PAGE = "newpane"
 /** The page with the agents and terminals of a computer. */
 const val AGENTS_PAGE = "agents"
 
+/** The AI agent usage and limits of a computer. */
+const val USAGE_PAGE = "usage"
+
 /** The Omarchy panel: workspaces, windows, and key bindings. */
 const val OMARCHY_PAGE = "omarchy"
 
@@ -138,6 +141,7 @@ data class Nav(val tab: Tab = Tab.Chat, val stack: List<Route> = emptyList()) {
         fun tabOf(page: String): Tab = when {
             page == "browse" || page.startsWith("camera") && !page.endsWith(":webcam") -> Tab.Chat
             page == CHAT_PAGE || page == CHAT_TRAY_PAGE || page.startsWith(AGENT_PAGE) -> Tab.Chat
+            page == USAGE_PAGE -> Tab.Chat
             else -> Tab.Remote
         }
 

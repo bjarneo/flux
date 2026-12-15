@@ -73,6 +73,8 @@ class Device(private val core: FluxCore, var identity: Identity) {
     var herdrAction: HerdrAction? = null
     /** The terminal session of the pane that this phone streams, or null when none is open. */
     var herdrTerminal: HerdrTerminalSession? = null
+    /** The AI agent usage of the computer, or null before the first usage answer. */
+    var herdrUsage: HerdrUsageState? = null
     val herdrTracker = HerdrTracker()
     val herdrClock = AgentClock()
 
@@ -152,6 +154,7 @@ class Device(private val core: FluxCore, var identity: Identity) {
         herdrReply = herdrReply,
         herdrAction = herdrAction,
         herdrTerminal = herdrTerminal,
+        herdrUsage = herdrUsage,
         inputSupported = Types.MOUSEPAD_REQUEST in identity.incoming,
         remoteInput = remoteInput,
         keyRepeat = keyRepeat,

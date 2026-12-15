@@ -81,7 +81,8 @@ data class HerdrSessionInfo(val name: String, val default: Boolean = false, val 
  * agent. [agents], [panes], and [workspaces] hold the items of all herdr
  * sessions, and each item names its session. [sessions] lists the
  * sessions that a newer fluxd reports, and it is empty from an older one.
- * [running] is about the default session.
+ * [usage] is true when the computer can send the AI agent usage of the
+ * Omarchy Agents widget. [running] is about the default session.
  */
 data class HerdrState(
     val enabled: Boolean,
@@ -93,6 +94,8 @@ data class HerdrState(
     val workspaces: List<HerdrWorkspace> = emptyList(),
     val kinds: List<String> = emptyList(),
     val review: Boolean = false,
+    /** True when the computer can send the AI agent usage of the Omarchy Agents widget. */
+    val usage: Boolean = false,
     /** The terminal-session actions of the herdr bridge, such as "observe" and "control". */
     val bridge: List<String> = emptyList(),
     val sessions: List<HerdrSessionInfo> = emptyList(),
@@ -358,6 +361,7 @@ fun parseHerdrState(body: JsonObject): HerdrState? {
         workspaces = if (control) workspaces else emptyList(),
         kinds = if (control) kinds else emptyList(),
         review = enabled && (body.bool("review") ?: false),
+        usage = enabled && (body.bool("usage") ?: false),
         bridge = bridge,
         sessions = sessionObjects.map { it.second },
     )
