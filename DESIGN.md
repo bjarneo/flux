@@ -332,7 +332,7 @@ Each app shows **Chats** as its first destination.
 
 - **Gaps and gutter:** Tiles keep an 8 dp gap. The screen gutter is 10 dp. The shell top bar starts 5 dp further in, to align the Flux mark.
 - **Phone in portrait:** **Chats** is a list. The chat of a computer is 1 thread with the newest entry at the bottom, and the dock under it. Cards of a computer sit on the left at 88% of the width. A card that needs the user takes the full width. What the phone sent sits on the right.
-- **Wide window, 600 dp and more:** A navigation rail replaces the navigation bar. The dock of each screen becomes a tile at the bottom of a column on the right, at thumb height. The Send bar of a chat sits in the dock tile. **Live** keeps the dock in that column, and the terminal takes the full height. The arrow of **Waiting for you** points to the dock at the side.
+- **Landscape window, 600 dp and more:** A navigation rail replaces the navigation bar. From 840 dp wide and 480 dp high, Chats can show the list beside the chat. The dock moves to the right when the chat itself has 720 dp or more. Large text increases this minimum to 1008 dp at most. The arrow of **Waiting for you** points to the dock.
 - **Tablet in landscape:** A wide window that is not short splits **Chats**: the list is 380 dp wide at the start, a 1 dp `line` rule follows, and the chat of the selected computer or agent takes the rest. The row of that chat takes `accent-tile`. Without a selection, the side tells the user to select a chat. A screen that a chat opens, such as the camera, covers the full window.
 - **Short window:** The dock of a chat takes at most 70% of the height, and it scrolls inside that part.
 - **Content width:** Screens other than the chats scroll in `CappedScrollColumn`. The content is at most 840 dp wide and stays in the center.
@@ -400,11 +400,11 @@ A pressed tile changes its border to the accent. A selected choice changes its b
 
 The signature component: 1 chat for each agent and each computer, as in a messaging app.
 
-- **Header:** The Flux mark, Chats in 16 sp 600, the count of what needs the user and the computers online in mono 11 sp, and the 48 dp **+** key that starts an agent or a terminal.
-- **Search:** A 44 dp pill on `tile` with a `line` border, a 20 dp search icon in `sub`, and the placeholder "Search agents, computers, files". It keeps only the chats that hold its text. A computer also stays when an entry of its chat holds it.
+- **Header:** Chats in 20 sp 600, the scope chip, and 48 dp keys for Search, Settings, and a new agent or terminal. The scope chip moves below the title when space is tight.
+- **Search:** A 48 dp field on `tile` with a `line` border and a 20 dp search icon in `sub`. It takes focus on a tap of Search. The keyboard search key hides the keyboard and keeps the results.
 - **Groups:** Needs you, Agents, and Computers, each with a 14 sp 500 heading and a mono 11 sp line at the end: the count in red, or the computer of the agents.
 - **Row:** A 44 dp picture with 12 dp corners, the title in 15 sp 600 on 1 line, the line under it in 12 or 13 sp, and the time in mono 11 sp `sub` at the end. The picture is `tile` with a `line` border and a 22 dp icon. A 12 dp dot at its bottom right, with a 2 dp ring of the ground, shows the state: green for online or done, red for needs input, and `dim` for idle. An agent that works shows a turning ring in the place of the dot.
-- **Agent row:** The task as the title, then the window title: the state word in the state color and " · agent · project" in mono `sub`. An agent that waits takes `tile`, a 1 dp red border, and an `accent-tile` picture, and shows how long it waits, such as "3m". An agent that works shows how long it works, such as "2:14".
+- **Agent row:** The task as the title, then the state word in the state color and the agent and project in mono `sub`. A blocked agent takes `tile` with a 2 dp red border. Its question and command appear above the choices. Requests from reachable computers come first.
 - **Computer row:** The name, and the newest entry of its chat, such as "You: Dinner at 7". A computer that is not reachable shows at 55% with "Not reachable since 09:12". Each agent row of that computer shows the same line, and its waiting time and working time stop.
 - **Approval and pair request:** A card on `tile` with 12 dp corners and a 2 dp red border, with Deny and Approve, 44 dp high. Approve opens the approval screen.
 
@@ -437,10 +437,10 @@ The chat of 1 computer: 1 thread of the computer and the device.
 
 The agent screen shows 1 herdr agent as a thread. `agentThread` in `core/AgentThread.kt` reads the output of Claude Code, Codex, and opencode. Lines that it does not know stay terminal lines.
 
-- **Top bar:** The top bar of a chat: a 48 dp back icon, a 36 dp picture on `accent-tile` with the state dot, the task in 16 sp 600, and the agent, the project, and the computer in mono 11 sp. Live is a 36 dp pill. The Changes key is a 48 dp icon. The menu holds Refresh, Show keys, and Close the agent.
+- **Top bar:** The top bar of a chat: a 48 dp back icon, a 36 dp picture on `accent-tile` with the state dot, the task in 16 sp 600, and the agent, the project, and the computer in mono 11 sp. Live is a 36 dp pill. The menu holds Refresh, Copy output, Show keys, and Close the agent. When space is tight, the picture hides and Changes moves to the menu.
 - **Progress:** A 2 dp `line` rule under the top bar. While the agent works, a bar of 40% of the width slides over it in the accent.
-- **Thread:** Messages, tool calls on `off-tile` with a 12 dp corner, a changes card on `tile`, and prompts as bubbles on `accent-tile`. A tap on a tool call shows its result.
-- **Dock:** `tile` with 20 dp top corners and a `line` rule at the top. It lies 14 dp over the end of the thread. It shows the question with 48 dp choices, the step of a working agent with Interrupt, or the end of a turn. The composer is a 48 dp pill on `bg` with a `line-hi` border, a round mic key on `line`, and a round accent send key.
+- **Thread:** Messages, tool calls on `off-tile` with a 12 dp corner, a changes card on `tile`, and prompts as bubbles on `accent-tile`. A tap on a tool header shows its full arguments and result. Code blocks use mono 13 sp with a copy key. Tables scroll horizontally.
+- **Dock:** `tile` with 20 dp top corners and a `line` rule at the top. It lies 14 dp over the end of the thread. It shows the question with 48 dp choices, the step of a working agent with Interrupt, or the end of a turn. The composer has a 48 dp field on `bg` with a `dim` border. Focus changes the border to the accent. The round Send key takes the accent when the field has text.
 - **Link note:** A line above the thread shows "Output from 09:12" and the age while the link is open. While the link is not open, a `tile` card above the dock shows "Connecting to COMPUTER" with a spinner, or "COMPUTER is not reachable." with the time of the output, a yellow border, and the keys Retry and Wake.
 - **Dock with Agent control off:** The dock says that Agent control is off and names the Access card in Flux on the computer.
 - **Changes sheet:** `tile` with 20 dp top corners. Each file is a card on `bg` with its diff lines in mono 11 sp: hunks in cyan, added lines in green, and removed lines in red.

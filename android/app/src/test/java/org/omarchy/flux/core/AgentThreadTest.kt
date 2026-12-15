@@ -744,6 +744,43 @@ class AgentThreadTest {
     }
 
     @Test
+    fun opencodeExamplesDoNotBecomeToolCallsOrTables() {
+        val thread = agentThread(listOf(
+            "  ## Run the tests", "  ```sh", "  $ npm test", "  # Tests", "  | A | B |", "  ```", "  → Read test.js", "  ▣  Build · Model · 2s",
+        ))
+        val message = thread.blocks.first() as ThreadBlock.Message
+        assertEquals(listOf(
+            MessagePart("Run the tests", heading = true),
+            MessagePart("$ npm test\n# Tests\n| A | B |", language = "sh"),
+        ), messageParts(message.text))
+        assertEquals(ThreadBlock.Tool("Read", "test.js", emptyList()), thread.blocks.last())
+    }
+
+    @Test
+    fun claudeKeepsIndentationWhileTheCodeArrives() {
+        val msg = agentThread(listOf("● ```kt", "  if (ok) {", "      finish()", "  }")).blocks.single() as ThreadBlock.Message
+        assertEquals(MessagePart("if (ok) {\n    finish()\n}", language = "kt"), messageParts(msg.text).single())
+        assertEquals(MessagePart("  finish()", language = ""), messageParts("~~~\n  finish()\n~~~").single())
+    }
+
+    @Test
+    fun aRenderedExampleKeepsItsRelativeIndentAndEndsBeforeProse() {
+        val msg = agentThread(listOf("● Example:", "    fun test() {", "        run()", "    }", "  Done.")).blocks.single() as ThreadBlock.Message
+        assertEquals(listOf(
+            MessagePart("Example:"), MessagePart("fun test() {\n    run()\n}", language = ""), MessagePart("Done."),
+        ), messageParts(msg.text))
+    }
+
+    @Test
+    fun markdownTableNeedsASeparatorAndConsistentColumns() {
+        val table = "| Test | Pass |\n| :--- | ---: |\n| Login | 20 |"
+        assertEquals(listOf(MessagePart("Results"), MessagePart(table, true), MessagePart("Done")), messageParts("Results\n$table\nDone"))
+        assertEquals(listOf(listOf("Test", "Pass"), listOf("Login", "20")), parseTable(table))
+        assertNull(parseTable("$table\n| Missing |"))
+        assertEquals(MessagePart("| a | b |"), messageParts("| a | b |").single())
+    }
+
+    @Test
     fun messageSplitsIntoTextAndTables() {
         val text = "The PRs are open:\n┌───┬────┐\n│ # │ PR │\n├───┼────┤\n│ 1 │ #9 │\n└───┴────┘\nMerge them in order."
         assertEquals(

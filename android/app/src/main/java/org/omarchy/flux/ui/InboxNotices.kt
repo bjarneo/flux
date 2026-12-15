@@ -38,7 +38,7 @@ class StreamNotice(val stream: LiveStream, val name: String)
  * pairing, or null. [connecting] is true while the computers in scope that
  * are not online can still connect, see [org.omarchy.flux.core.UiState.connecting].
  */
-class InboxNotices(
+data class InboxNotices(
     val reach: InboxReach,
     val onWifi: Boolean,
     val scopeName: String?,

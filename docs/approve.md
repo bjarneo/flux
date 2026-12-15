@@ -128,9 +128,11 @@ Windows Hello also accepts its PIN, see the section Windows.
 - On Android 12 and later, the approval screen hides the windows of other
   apps. The phone refuses **Approve** when the window of another app
   covered the screen during the tap.
-- The switch **Open the fingerprint check at once** is off by default. It
-  is in the Settings group of Computers. When it is on, the approval
+- The switch **Open the fingerprint check at once** is on by default. It
+  is in the Security group of Settings. When it is on, the approval
   screen opens the same `BiometricPrompt` as **Approve**, with no tap.
+  So an approval needs only the fingerprint. The user chose this default
+  on 2026-12-14. A user who turned the switch off keeps it off.
   The screen opens the prompt only when all of these are true:
   - The request is an approval. An enrollment keeps its tap.
   - The phone runs Android 12 or later. On Android 10 and 11, the switch
@@ -492,7 +494,7 @@ approval screen, and no prompt opens.
   wakes and the prompt opens with no tap. A finger that rests on the
   sensor, or an unlock touch at that moment, approves a request that the
   user did not read. The prompt shows the service, the user, the host, and
-  the terminal. Keep the switch off if you touch the sensor by habit.
+  the terminal. Turn the switch off if you touch the sensor by habit.
   Flux adds no delay.
 - **No key attestation.** The computer trusts that the phone made the key
   with the settings above. Android key attestation can prove it, but Flux

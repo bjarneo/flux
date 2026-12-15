@@ -155,6 +155,11 @@ The scope chip is in the top bar of **Chats**, **Remote**, and **Computers**.
 It shows **All computers** or 1 computer, with a link dot for each computer.
 Tap it to select the computers that the screen acts on.
 
+In **Chats**, tap **Search** to find an agent, project, computer, or file. The list updates as you type.
+To see the full list of results, tap the search key on the keyboard. Back closes the search after the keyboard closes.
+If a request waits outside the current scope, tap **Show all computers** to see it.
+In a chat, tap the down arrow to return to the latest message.
+
 ## Pairing and connections
 
 The pairing key has 16 characters in 4 groups, for example `5EE6 825F 974E D59A`.

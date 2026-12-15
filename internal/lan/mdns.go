@@ -23,7 +23,8 @@ const (
 	busName       = "org.freedesktop.DBus"
 	serviceType   = "_flux._udp"
 	ifaceUnspec   = int32(-1)
-	protoInet     = int32(0)
+	protoUnspec   = int32(-1) // Browse announcements over IPv4 and IPv6.
+	protoInet     = int32(0)  // Keep the existing IPv4 address transport.
 	lookupNoFlags = uint32(0)
 )
 
@@ -115,7 +116,7 @@ func (m *MDNS) Refresh(deviceID string) {
 	}
 	// A paired device that is offline fails each resolve, so Refresh does
 	// not log failures.
-	go m.resolve(server, service{ifaceUnspec, protoInet, deviceID, serviceType, "local"}, false)
+	go m.resolve(server, service{ifaceUnspec, protoUnspec, deviceID, serviceType, "local"}, false)
 }
 
 // Rescan resolves each entry that the browser reports now, and calls found
@@ -226,7 +227,7 @@ func (a *avahi) publish(info MDNSInfo, flags dbus.Flags) error {
 		err = fmt.Errorf("avahi add service: %w", err)
 	} else if err = a.group.Call(avahiGroup+".Commit", flags).Err; err != nil {
 		err = fmt.Errorf("avahi commit: %w", err)
-	} else if err = a.server.Call(avahiServer+".ServiceBrowserNew", flags, ifaceUnspec, protoInet, serviceType, "", lookupNoFlags).Store(&a.browser); err != nil {
+	} else if err = a.server.Call(avahiServer+".ServiceBrowserNew", flags, ifaceUnspec, protoUnspec, serviceType, "", lookupNoFlags).Store(&a.browser); err != nil {
 		err = fmt.Errorf("avahi browse: %w", err)
 	}
 	if err != nil {

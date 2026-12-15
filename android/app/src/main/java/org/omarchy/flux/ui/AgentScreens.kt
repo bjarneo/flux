@@ -10,6 +10,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -17,6 +18,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -65,6 +67,9 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
@@ -76,6 +81,7 @@ import androidx.compose.ui.layout.SubcomposeLayout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -113,6 +119,7 @@ import org.omarchy.flux.core.AgentAsk
 import org.omarchy.flux.core.AgentChoice
 import org.omarchy.flux.core.AgentStatus
 import org.omarchy.flux.core.AgentThread
+import org.omarchy.flux.core.Android
 import org.omarchy.flux.core.ComputerThemes
 import org.omarchy.flux.core.DebugDemo
 import org.omarchy.flux.core.DebugInbox
@@ -456,7 +463,7 @@ fun TiledAgentScreen(d: DeviceUi, pane: String, onBack: () -> Unit) {
         live = false
         review = true
     }
-    val wide = rememberSplitWindow()
+    val wide = sideDock()
     // The link state of the thread: the age of the output, a connect in progress, or a link that is closed.
     // A sample computer of the demo never connects, so only the debug page @connecting shows the connecting state.
     val connecting = FluxCore.state.collectAsStateWithLifecycle().value.connecting.let { if (demo) DebugInbox.connecting else it }
@@ -465,7 +472,11 @@ fun TiledAgentScreen(d: DeviceUi, pane: String, onBack: () -> Unit) {
         d.online, connecting, d.name, out?.at ?: 0L, clock,
     ) { timeText(appContext, it) }
     Column(Modifier.fillMaxSize().imePadding()) {
-        ChatTopBar(task, context, onBack, avatar = { AgentAvatar(status) }) {
+        val narrow = with(LocalDensity.current) {
+            (LocalChatWidth.current ?: LocalWindowInfo.current.containerSize.width.toDp()) < 480.dp * fontScale
+        }
+        val menuReview = narrow && (live || offered || LocalDensity.current.fontScale > 1.3f)
+        ChatTopBar(task, context, onBack, avatar = { AgentAvatar(status) }, compact = menuReview) {
             // The key stays while Live is on, so that Live can always stop.
             if (live || offered) {
                 LivePill(live) {
@@ -478,7 +489,7 @@ fun TiledAgentScreen(d: DeviceUi, pane: String, onBack: () -> Unit) {
                     }
                 }
             }
-            if (canReview && d.online) {
+            if (canReview && d.online && !menuReview) {
                 Box(
                     Modifier.size(48.dp).clip(CircleShape).clickable(onClickLabel = "Show the changes", role = Role.Button, onClick = openReview)
                         .semantics { contentDescription = "Changes" },
@@ -487,7 +498,10 @@ fun TiledAgentScreen(d: DeviceUi, pane: String, onBack: () -> Unit) {
             }
             AgentMenu(
                 refresh = if (d.online && agent != null && !demo && !liveShown) ({ HerdrSync.read(FluxCore, d.id, pane) }) else null,
-                review = null,
+                review = if (canReview && d.online && menuReview) openReview else null,
+                copy = out?.text?.takeIf { it.isNotBlank() && !liveShown }?.let { text ->
+                    { FluxCore.toast(if (Android.setClipboard(appContext, text)) "Output copied" else "Could not copy the output. Select fewer lines.") }
+                },
                 keys = if (control && !direct) keysOpen else null,
                 onKeys = { keysOpen = !keysOpen },
                 usage = if (agent != null && herdr.usage) ({
@@ -545,7 +559,7 @@ fun TiledAgentScreen(d: DeviceUi, pane: String, onBack: () -> Unit) {
                         if (linkNote?.state == ThreadLink.Connected) AgeLine(linkNote)
                         Box(Modifier.weight(1f)) {
                             ThreadList(
-                                out, thread, status, sent, pad,
+                                out, thread, status, sent, pad, control,
                                 note = liveNote,
                                 onReview = if (canReview && d.online) openReview else null,
                             )
@@ -629,23 +643,25 @@ private fun AgentAvatar(s: AgentStatus?) {
 
 /**
  * The menu of the agent screen. Each action shows only when it is set:
- * read the output again, show the changes, show or hide the key row, show
- * the AI usage, and close the agent. [keys] is true while the key row shows.
+ * read the output again, show the changes, copy the output, show or hide
+ * the key row, show the AI usage, and close the agent. [keys] is true while
+ * the key row shows.
  */
 @Composable
 private fun AgentMenu(
     refresh: (() -> Unit)?,
     review: (() -> Unit)?,
+    copy: (() -> Unit)?,
     keys: Boolean?,
     onKeys: () -> Unit,
     usage: (() -> Unit)?,
     close: (() -> Unit)?,
 ) {
-    if (refresh == null && review == null && keys == null && usage == null && close == null) return
+    if (refresh == null && review == null && copy == null && keys == null && usage == null && close == null) return
     var open by remember { mutableStateOf(false) }
     Box {
         Box(
-            Modifier.size(40.dp, 48.dp).clip(RoundedCornerShape(8.dp))
+            Modifier.size(48.dp).clip(RoundedCornerShape(8.dp))
                 .clickable(onClickLabel = "More actions", role = Role.Button) { open = true }
                 .semantics { contentDescription = "More actions" },
             contentAlignment = Alignment.Center,
@@ -654,6 +670,7 @@ private fun AgentMenu(
             val items = listOfNotNull(
                 refresh?.let { Triple("Refresh", Ic.refresh, it) },
                 review?.let { Triple("Changes", Ic.diff, it) },
+                copy?.let { Triple("Copy output", Ic.copy, it) },
                 keys?.let { Triple(if (it) "Hide keys" else "Show keys", Ic.keyboard, onKeys) },
                 usage?.let { Triple("Usage", Ic.agent, it) },
                 close?.let { Triple("Close the agent", Ic.close, it) },
@@ -727,7 +744,7 @@ internal fun DockLayout(
     dock: @Composable (DockShape) -> Unit,
     fullWidth: Boolean = false,
 ) {
-    if (rememberSplitWindow()) {
+    if (sideDock()) {
         BoxWithConstraints(modifier) {
             val side = maxOf(maxWidth * CONTROLS_PART, minOf(ControlsMinWidth, maxWidth / 2))
             if (fullWidth) {
@@ -778,12 +795,12 @@ private fun ThreadList(
     status: AgentStatus?,
     sent: SentAnswer?,
     bottom: Dp,
+    control: Boolean,
     note: String?,
     onReview: (() -> Unit)?,
 ) {
     val scroll = rememberScrollState()
-    var follow by remember { mutableStateOf(true) }
-    val scope = rememberCoroutineScope()
+    var follow by rememberSaveable { mutableStateOf(true) }
     // Only the end of a scroll changes follow. A scroll by the user to the end follows again.
     LaunchedEffect(scroll) {
         snapshotFlow { scroll.isScrollInProgress }.drop(1).collect { moving ->
@@ -793,11 +810,18 @@ private fun ThreadList(
     // While the view follows, it stays at the end when the thread or the view changes its height.
     LaunchedEffect(scroll) {
         snapshotFlow { scroll.maxValue }.collect { end ->
-            if (follow && !scroll.isScrollInProgress && end in 1 until Int.MAX_VALUE) scroll.scrollTo(end)
+            if (end < Int.MAX_VALUE && !scroll.isScrollInProgress) {
+                if (follow) scroll.scrollTo(end) else if (scroll.value >= end) follow = true
+            }
         }
     }
     // A tool call opens and closes with a tap. Its key is its header and its number among the same headers.
     val opened = remember { mutableStateMapOf<String, Boolean>() }
+    fun toggle(id: String, open: Boolean) {
+        // Keep the header in place so the first line of a long result stays visible.
+        if (!open) follow = false
+        opened[id] = !open
+    }
     Box(Modifier.fillMaxSize()) {
         when {
             // The thread loads in the place where it shows.
@@ -832,9 +856,9 @@ private fun ThreadList(
                             val head = "${b.name}(${b.args})"
                             val n = seen.merge(head, 1, Int::plus) ?: 1
                             val id = "$head#$n"
-                            val running = status == AgentStatus.Working && i == blocks.lastIndex
+                            val running = !b.failed && status == AgentStatus.Working && i == blocks.lastIndex
                             val open = opened[id] ?: running
-                            ThreadTool(b, running, open) { opened[id] = !open }
+                            ThreadTool(b, running, open) { toggle(id, open) }
                         }
                         is ThreadBlock.Changes -> ThreadChanges(b, onReview)
                         is ThreadBlock.Prompt -> ThreadYou(b.text, null)
@@ -844,7 +868,7 @@ private fun ThreadList(
                             // unless it is the only block, for example the output of an agent that the thread does not read.
                             if (i == 0 && i < blocks.lastIndex && raw.size > EARLIER_FOLD_LINES) {
                                 val open = opened["earlier"] ?: false
-                                ThreadEarlier(raw, open) { opened["earlier"] = !open }
+                                ThreadEarlier(raw, open) { toggle("earlier", open) }
                             } else {
                                 ThreadRaw(raw)
                             }
@@ -854,24 +878,12 @@ private fun ThreadList(
                 }
                 when (status) {
                     AgentStatus.Blocked -> ThreadWaiting()
-                    AgentStatus.Done -> ThreadDone(thread?.worked.orEmpty())
+                    AgentStatus.Done -> if (!control) ThreadDone(thread?.worked.orEmpty())
                     else -> Unit
                 }
             }
         }
-        // The key goes back to the newest blocks. It shows while the user reads older blocks.
-        if (!follow && out != null && out.lines.isNotEmpty()) {
-            Box(
-                Modifier.align(Alignment.BottomEnd).padding(end = 14.dp, bottom = bottom).size(40.dp).clip(CircleShape)
-                    .background(Tn.tileHi).border(1.dp, Tn.line, CircleShape)
-                    .clickable(onClickLabel = "Show the newest lines", role = Role.Button) {
-                        follow = true
-                        scope.launch { scroll.animateScrollTo(scroll.maxValue) }
-                    }
-                    .semantics { contentDescription = "Show the newest lines" },
-                contentAlignment = Alignment.Center,
-            ) { Sym(Ic.south, tint = Tn.blue, size = 20.dp) }
-        }
+        if (out != null && out.lines.isNotEmpty()) JumpToLatest(scroll, follow, bottom) { follow = true }
     }
 }
 
@@ -1700,12 +1712,14 @@ private fun AgentDock(
     // The text of the last Send. When fluxd refuses it because the agent
     // waits for a choice, Send as answer sends the same text again.
     var lastPrompt by rememberSaveable(d.id, agent.pane) { mutableStateOf("") }
-    var lastDraft by rememberSaveable(d.id, agent.pane) { mutableStateOf("") }
-    // A prompt that the computer accepted leaves the field.
+    // An answer can arrive after the user starts a new draft or returns from Live.
     LaunchedEffect(reply) {
-        if (reply != null && reply.action == "prompt" && !reply.sending && reply.error == null) {
-            field = TextFieldValue()
-            writing = false
+        if (lastPrompt.isNotEmpty() && reply != null && reply.action == "prompt" && !reply.sending && reply.error == null) {
+            if (field.text == lastPrompt) {
+                field = TextFieldValue()
+                writing = false
+            }
+            lastPrompt = ""
         }
     }
     // A closed link takes no answer. The dock is dim and takes no tap, and this guard stops any other path.
@@ -1790,12 +1804,14 @@ private fun AgentDock(
 
     val sendingPrompt = reply?.sending == true && reply.action == "prompt"
     fun sendPrompt() {
-        lastDraft = field.text
-        lastPrompt = field.text
         val t = field.text
-        guarded { HerdrSync.sendPrompt(FluxCore, d.id, agent.pane, t) }
+        guarded {
+            lastPrompt = t
+            HerdrSync.sendPrompt(FluxCore, d.id, agent.pane, t)
+        }
     }
     val asking = blocked && choices.isNotEmpty() && !writing
+    var focusOnWrite by remember { mutableStateOf(false) }
     Column(
         Modifier.fillMaxWidth().then(if (linked) Modifier else Modifier.alpha(DimAlpha).takeNoTaps()).dockFrame(shape).padding(DockPadding),
         verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -1806,7 +1822,10 @@ private fun AgentDock(
                 AskHeader(
                     agent.agent,
                     write = if (choices.isEmpty()) null else writing,
-                    onWrite = { writing = !writing },
+                    onWrite = {
+                        writing = !writing
+                        focusOnWrite = writing
+                    },
                     keysOpen = keysOpen,
                     onKeys = onKeys,
                 )
@@ -1814,9 +1833,8 @@ private fun AgentDock(
                     if (ask != null) {
                         Box(Modifier.padding(horizontal = 4.dp)) { AskText(ask, 16, FontWeight.SemiBold, 6.dp) }
                     }
-                    // The grid of the choices keeps 6 dp between them, so that a tap does not hit the next choice.
                     val open = linked && choicesOpen(out, answered, reply?.sending == true)
-                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         choices.forEachIndexed { i, c -> AskChoice(c, primary = i == 0, enabled = open, height = 48.dp, size = 14f) { answer(c) } }
                     }
                 }
@@ -1826,9 +1844,9 @@ private fun AgentDock(
             else -> Unit
         }
         if (keysOpen) {
-            Row(Modifier.fillMaxWidth().height(40.dp), horizontalArrangement = Arrangement.spacedBy(SmallKeyGap)) {
+            Row(Modifier.fillMaxWidth().height(48.dp), horizontalArrangement = Arrangement.spacedBy(SmallKeyGap)) {
                 for ((label, key, share) in DockKeys) {
-                    SmallKey(label, keyName(key), Modifier.weight(share), fill = Tn.bg, weight = FontWeight.Medium) { keys(key) }
+                    SmallKey(label, keyName(key), Modifier.weight(share), enabled = linked, fill = Tn.bg, weight = FontWeight.Medium) { keys(key) }
                 }
             }
         }
@@ -1843,8 +1861,13 @@ private fun AgentDock(
                 },
                 round = true,
                 field = { m ->
+                    val focus = remember { FocusRequester() }
+                    LaunchedEffect(focusOnWrite) {
+                        if (focusOnWrite && linked && blocked) focus.requestFocus()
+                        focusOnWrite = false
+                    }
                     Composer(
-                        field, { field = it }, m,
+                        field, { field = it }, m.focusRequester(focus),
                         placeholder = when {
                             blocked -> "Tell ${agent.agent} what to do differently"
                             agent.status == AgentStatus.Working -> "Steer ${agent.agent} while it works"
@@ -1853,7 +1876,7 @@ private fun AgentDock(
                         onExpand = { editing = true },
                     )
                 },
-                send = { SendKey(enabled = field.text.isNotBlank(), busy = sendingPrompt, onClick = ::sendPrompt) },
+                send = { SendKey(enabled = linked && field.text.isNotBlank(), busy = sendingPrompt, onClick = ::sendPrompt) },
             )
         }
         if (editing) {
@@ -1876,7 +1899,7 @@ private fun AgentDock(
         // waits for a choice. The agent can take the same text as the answer
         // to its question, for example an answer that is not in the choices.
         val canAnswer = reply != null && problem == reply.error && reply.code == HERDR_BLOCKED && reply.action == "prompt" &&
-            !reply.sending && lastPrompt.isNotBlank() && field.text == lastDraft
+            !reply.sending && lastPrompt.isNotBlank() && field.text == lastPrompt
         if (problem != null) {
             Column(Modifier.padding(horizontal = 4.dp)) {
                 T(problem, size = 12, color = Tn.red, lineHeight = 1.3f)
@@ -1965,7 +1988,7 @@ private fun LinkCard(d: DeviceUi, note: ThreadNote) {
                 }
             }
             if (away) {
-                Row(Modifier.padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FlowRow(Modifier.padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     FluxButton("Retry", { FluxCore.rediscover() }, icon = Ic.refresh)
                     if (d.canWake) FluxButton("Wake", { FluxCore.wake(d.id) }, kind = ButtonKind.Tonal, icon = Ic.power)
                 }
@@ -2021,7 +2044,7 @@ private fun AskHeader(agent: String, write: Boolean?, onWrite: () -> Unit, keysO
         verticalAlignment = Alignment.CenterVertically,
     ) {
         PulseDot(Tn.red)
-        T("$agent asks", Modifier.weight(1f), size = 12, color = Tn.red, weight = FontWeight.Medium, maxLines = 1)
+        T("$agent asks", Modifier.weight(1f), size = 12, color = Tn.red, weight = FontWeight.Medium, maxLines = 2)
         if (write != null) {
             TextAction(if (write) "Choices" else "Write", onWrite, leading = Ic.edit, size = 13, height = 32.dp, iconSize = 17.dp, gap = 4.dp, pad = 6.dp)
         }
@@ -2043,7 +2066,7 @@ private fun WorkingRow(step: String, elapsed: String, agent: String, onInterrupt
         RingSpinner(18.dp, color = Tn.blue)
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             T(step.ifEmpty { "Working" }, size = 14, weight = FontWeight.SemiBold, maxLines = 2)
-            LineText(listOf(elapsed, "$agent is working").filter { it.isNotEmpty() }.joinToString(" · "), size = 11f, lineHeight = MONO_LINE, color = Tn.sub, family = Mono, maxLines = 1)
+            LineText(listOf(elapsed, "$agent is working").filter { it.isNotEmpty() }.joinToString(" · "), size = 11f, lineHeight = MONO_LINE, color = Tn.sub, family = Mono, maxLines = 2)
         }
         val shape = RoundedCornerShape(10.dp)
         Row(
@@ -2067,29 +2090,30 @@ private fun DoneRow(worked: String, onReview: (() -> Unit)?) {
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Sym(Ic.checkCircle, tint = Tn.green, size = 20.dp)
-        T(doneText(worked), Modifier.weight(1f), size = 14, weight = FontWeight.SemiBold, maxLines = 1)
-        if (onReview != null) TextAction("Review changes", onReview, size = 13, height = 32.dp, pad = 6.dp)
+        T(doneText(worked), Modifier.weight(1f), size = 14, weight = FontWeight.SemiBold)
+        if (onReview != null) {
+            val label = if (LocalDensity.current.fontScale > 1.3f) "Changes" else "Review changes"
+            TextAction(label, onReview, size = 13, height = 32.dp, pad = 6.dp)
+        }
     }
 }
 
-/**
- * The text field of the composer: a pill with the page color. It grows to
- * 4 lines. While it holds text, it shows Clear and the large editor.
- */
+/** The composer grows to 4 lines. The large editor also has Clear. */
 @Composable
 private fun Composer(value: TextFieldValue, onChange: (TextFieldValue) -> Unit, modifier: Modifier, placeholder: String, onExpand: () -> Unit) {
     val shape = RoundedCornerShape(24.dp)
+    var focused by remember { mutableStateOf(false) }
     BasicTextField(
         value = value,
         onValueChange = onChange,
-        modifier = modifier.semantics { contentDescription = placeholder },
+        modifier = modifier.onFocusChanged { focused = it.isFocused }.semantics { contentDescription = placeholder },
         textStyle = TextStyle(color = Tn.text, fontSize = 14.sp, lineHeight = 20.sp),
         cursorBrush = SolidColor(Tn.blue),
         maxLines = 4,
         keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
         decorationBox = { inner ->
             Row(
-                Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(shape).background(Tn.bg).border(1.dp, Tn.lineHi, shape)
+                Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(shape).background(Tn.bg).border(1.dp, if (focused) Tn.blue else Tn.dim, shape)
                     .padding(start = 16.dp, end = if (value.text.isEmpty()) 16.dp else 2.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -2097,7 +2121,7 @@ private fun Composer(value: TextFieldValue, onChange: (TextFieldValue) -> Unit, 
                     if (value.text.isEmpty()) T(placeholder, Modifier.clearAndSetSemantics {}, size = 14, color = Tn.sub, maxLines = 1)
                     inner()
                 }
-                if (value.text.isNotEmpty()) FieldKeys(true, { onChange(TextFieldValue()) }, onExpand)
+                if (value.text.isNotEmpty()) ExpandKey(onExpand)
             }
         },
     )
@@ -2108,13 +2132,12 @@ private fun Composer(value: TextFieldValue, onChange: (TextFieldValue) -> Unit, 
 private fun SendKey(enabled: Boolean, busy: Boolean, onClick: () -> Unit) {
     val on = enabled && !busy
     Box(
-        // The key keeps its color with no text, as in the design. It takes no tap then.
-        Modifier.size(48.dp).clip(CircleShape).background(Tn.blue)
+        Modifier.size(48.dp).clip(CircleShape).background(if (on || busy) Tn.blue else Tn.line)
             .clickable(enabled = on, onClickLabel = "Send", role = Role.Button, onClick = onClick)
-            .semantics { contentDescription = "Send" },
+            .semantics { contentDescription = if (busy) "Sending" else "Send" },
         contentAlignment = Alignment.Center,
     ) {
-        if (busy) RingSpinner(18.dp, color = Tn.onAccent) else Sym(Ic.up, tint = Tn.onAccent, size = 22.dp)
+        if (busy) RingSpinner(18.dp, color = Tn.onAccent) else Sym(Ic.up, tint = if (on) Tn.onAccent else Tn.sub, size = 22.dp)
     }
 }
 
@@ -2143,28 +2166,42 @@ private fun LiveControls(d: DeviceUi, agent: HerdrAgent, out: HerdrOutput?, inpu
         }
         val choices = if (agent.status == AgentStatus.Blocked) out?.choices.orEmpty() else emptyList()
         val open = on && choicesOpen(out, answered, sending = false)
-        Row(Modifier.fillMaxWidth().height(44.dp), horizontalArrangement = Arrangement.spacedBy(SmallKeyGap)) {
-            // A choice of 2 digits would go as 2 keys, and the first key can select another choice.
-            for (c in choices.filter { it.key.length == 1 && it.keys.isNotEmpty() }) {
-                SmallKey(c.key, "Answer ${c.key}: ${c.label}", Modifier.weight(1f), accent = true, enabled = open) {
-                    // A digit goes as typed text. The arrows and Enter of a menu go as keys.
-                    val sent = if (c.keys == listOf(c.key)) input.choose(c.key) else c.keys.all { input.key(it) }
-                    if (sent) {
-                        answered = out
-                        // A typed digit gets no sent answer, so the screen reads the next dialog itself.
-                        if (!isDemo(d.id)) HerdrSync.rereadSoon(FluxCore, d.id, agent.pane)
+        // A choice of 2 digits would go as 2 keys, and the first key can select another choice.
+        val digits = choices.filter { it.key.length == 1 && it.keys.isNotEmpty() }
+        Row(Modifier.fillMaxWidth().height(48.dp), horizontalArrangement = Arrangement.spacedBy(SmallKeyGap)) {
+            // Keep the keyboard key on screen even when the agent has many choices.
+            LiveKeyStrip(digits.size, Modifier.weight(1f)) {
+                for (c in digits) {
+                    SmallKey(c.key, "Answer ${c.key}: ${c.label}", Modifier.weight(1f), accent = true, enabled = open) {
+                        // A digit goes as typed text. The arrows and Enter of a menu go as keys.
+                        val sent = if (c.keys == listOf(c.key)) input.choose(c.key) else c.keys.all { input.key(it) }
+                        if (sent) {
+                            answered = out
+                            // A typed digit gets no sent answer, so the screen reads the next dialog itself.
+                            if (!isDemo(d.id)) HerdrSync.rereadSoon(FluxCore, d.id, agent.pane)
+                        }
                     }
                 }
+                for ((label, key, share) in DockKeys) SmallKey(label, keyName(key), Modifier.weight(share), enabled = on) { input.key(key) }
             }
-            for ((label, key, share) in DockKeys) SmallKey(label, keyName(key), Modifier.weight(share), enabled = on) { input.key(key) }
             val shape = RoundedCornerShape(8.dp)
             Box(
-                Modifier.weight(1f).fillMaxHeight().alpha(if (on) 1f else DimAlpha).clip(shape).background(Tn.tile).border(1.dp, Tn.line, shape)
+                Modifier.size(48.dp).alpha(if (on) 1f else DimAlpha).clip(shape).background(Tn.tile).border(1.dp, Tn.line, shape)
                     .clickable(enabled = on, onClickLabel = "Show the keyboard", role = Role.Button) { input.showKeyboard() }
                     .clearAndSetSemantics { contentDescription = "Show the keyboard" },
                 contentAlignment = Alignment.Center,
             ) { Sym(Ic.keyboard, tint = Tn.sub, size = 20.dp) }
         }
+    }
+}
+
+/** Each key keeps a 48 dp target. The strip scrolls only when the keys do not fit. */
+@Composable
+private fun LiveKeyStrip(digits: Int, modifier: Modifier, content: @Composable RowScope.() -> Unit) {
+    val shares = digits + DockKeys.sumOf { it.third.toDouble() }.toFloat()
+    val minimum = KeyMinWidth * shares + SmallKeyGap * (digits + DockKeys.size - 1)
+    BoxWithConstraints(modifier) {
+        Row(Modifier.horizontalScroll(rememberScrollState()).width(maxOf(maxWidth, minimum)), horizontalArrangement = Arrangement.spacedBy(SmallKeyGap), content = content)
     }
 }
 

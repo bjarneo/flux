@@ -46,14 +46,8 @@ When herdr runs and `herdr_control = true`, `flux-cli doctor` prints these lines
 
 With herdr 0.9.1 or 0.9.2, the phone shows the agents, and the second line names the problem and the fix.
 
-When the Herdr app runs herdr-core and the herdr server does not run, `flux-cli doctor` prints this line:
-
-```text
-- herdr-core runs, but Flux reads only the herdr server. Agents of the Herdr app do not show on the phone.
-```
-
-Flux reads only the herdr server.
-To show the agents on the phone, run them in the herdr server.
+When herdr-core is installed, `flux-cli doctor` also prints a line for the Herdr app.
+See [Use the herdr app](#use-the-herdr-app).
 
 The live terminal is optional.
 With `herdr_control = false`, the second line is a note and not a problem:
@@ -85,6 +79,11 @@ The agent screen of Flux for Android and Flux for iOS has these parts:
 - The thread shows the messages of the agent, its tool calls, the files that it changed, and your prompts. Select a tool call to show its result. Flux reads the transcripts of Claude Code, Codex, and opencode. Lines that it cannot read show as terminal lines.
 - The dock at the bottom shows the question and the choices of a blocked agent, the step of a working agent with **Interrupt**, or the end of a finished turn. The text field and the mic key are under it.
 - When **Agent control** is off on the computer, the dock of Flux for Android says so and names the Access card in Flux on the computer. See [Answer an agent](#answer-an-agent).
+
+On Android, **Needs you** puts requests from reachable computers first. The agent card shows the command or other context that Flux reads above the choices.
+The thread formats Markdown headings, bold text, fenced code, and tables with vertical bars and a header rule.
+To copy one code block, tap its copy key. To copy the recent terminal text, select **Copy output** in the menu.
+In a narrow chat, the menu also holds **Changes** when **Live** takes its place.
 
 Each app also reads these parts of the transcripts:
 
@@ -205,6 +204,7 @@ The live terminal then takes the place of the thread.
 With a computer that supports live input, a key row takes the place of the dock.
 A line above it tells that the keys go straight to the pane.
 The key row has the digits of the choices of a blocked agent, Esc, Tab, Up, Down, Enter, and a keyboard key.
+On a narrow screen, swipe the row sideways to reach more keys. The keyboard key stays in place.
 The keyboard key shows the phone keyboard.
 A tap on the terminal does not open the keyboard.
 The keyboard types directly into the agent, and Return sends Enter.
@@ -710,6 +710,39 @@ An app with session support shows no picker when the computer has an older `flux
 The live terminal works in each session.
 `fluxd` checks the herdr version of the live terminal with the default session, so the default session must run.
 
+## Use the herdr app
+
+The herdr app runs its agents in herdr-core, not in the herdr server, so the app and the terminal app do not share agents.
+`fluxd` follows herdr-core as one more session, named `herdr-app`, next to the herdr sessions.
+Pick `herdr-app` in the session picker to see the agents and terminals of the app.
+The agents of the machines that the app added, such as a server over SSH, are there too, with the machine name before the space.
+
+A terminal is an agent when its program reports its status to herdr-core, as Claude Code, Codex, and opencode do.
+The other terminals are terminals.
+
+In the herdr app, you can read an agent, answer it with text and keys, get its notifications, review its changes, and close it.
+Flux cannot start agents or open terminals in the app yet, and the live terminal does not work there.
+The output of an agent in the app has colors with a herdr-core that has the `ansi` option of `terminal.read`.
+With an older herdr-core, the output is plain text, and the choices of an opencode permission dialog take Keys instead of buttons.
+A terminal of the app takes text only with Enter after it.
+
+`fluxd` finds herdr-core at the first path that applies:
+
+1. `$HC_SOCKET`
+2. `$XDG_RUNTIME_DIR/herdr-core/default.sock`
+3. `/run/user/UID/herdr-core/default.sock`
+4. `~/.local/state/herdr-core/default/default.sock`
+
+`fluxd` checks that the socket belongs to the same user.
+`herdr = true` in `config.toml` turns the herdr app on and off with herdr.
+`flux-cli doctor` prints a line about herdr-core when it is installed:
+
+```text
+✓ herdr-core 0.1.15 runs, so the phone can show the agents of the herdr app
+```
+
+A herdr session named `herdr-app` is not followed, because the herdr app uses the name.
+
 ## Access and privacy
 
 The phone can read the agent list and the recent output of an agent pane.
@@ -1103,7 +1136,7 @@ It also has `cli` with the `path`, the `version`, and the `error` of the version
 | Problem | Next step |
 | --- | --- |
 | The **Terminals** entry is missing in the menu of a computer chat | Set `herdr_control = true` and `herdr_terminals = true`, and update `fluxd` and Flux for Android. The entry shows only when the computer sends `flux.herdr` and allows terminals. |
-| An agent shows in the Herdr app and not on the phone | Run `flux-cli doctor`. When it says that herdr-core runs, Flux reads only the herdr server. Run the agent in the herdr server. |
+| An agent shows in the Herdr app and not on the phone | Pick `herdr-app` in the session picker. Then run `flux-cli doctor` and read the herdr-core line. See [Use the herdr app](#use-the-herdr-app). |
 | A notification has no action and ends with `Read only` | **Agent control** is off on that computer. Turn it on with the Access card in Flux on the computer. |
 | A notification has no choice actions | The question has 4 numbered choices or more, or the notification is for a finished agent. Open the thread to answer. |
 | An action of a notification opens the thread and sends nothing | The question changed, the link is closed, or the phone runs Android 10 or 11. Read the thread and pick again. |

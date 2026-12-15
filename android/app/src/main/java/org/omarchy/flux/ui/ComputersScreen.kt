@@ -9,6 +9,7 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -20,6 +21,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
@@ -40,8 +42,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.customActions
@@ -94,8 +96,19 @@ fun ComputersScreen(
     }
     val context = onlineText(state.devices).ifEmpty { "No computer is paired" }
     Column(Modifier.fillMaxSize()) {
-        Box(Modifier.statusBarsPadding()) {
-            ScreenHeader("Computers", context) { ScopeChip(state.devices, scope, onScope, compact = true, onUnpair = onUnpair) }
+        BoxWithConstraints(Modifier.fillMaxWidth().statusBarsPadding()) {
+            if (paired.isEmpty()) {
+                ScreenHeader("Computers", context)
+            } else if (maxWidth < 100.dp + 230.dp * LocalDensity.current.fontScale) {
+                Column {
+                    ScreenHeader("Computers", context)
+                    ScopeChip(state.devices, scope, onScope, Modifier.padding(horizontal = TiledGutter), onUnpair = onUnpair)
+                }
+            } else {
+                ScreenHeader("Computers", context) {
+                    ScopeChip(state.devices, scope, onScope, Modifier.widthIn(max = maxWidth * 0.5f), compact = true, onUnpair = onUnpair)
+                }
+            }
         }
         ProgressLine { if (state.scanning) SlideBar(Tn.yellow, Modifier.fillMaxSize()) }
         DockLayout(
@@ -176,7 +189,7 @@ private fun ComputerCard(d: DeviceUi, onWifi: Boolean, inScope: Boolean, onScope
     var menu by remember { mutableStateOf(false) }
     Box {
         Row(
-            Modifier.fillMaxWidth().clip(TileShape).background(Tn.tile)
+            Modifier.fillMaxWidth().clip(TileShape).background(if (inScope) Tn.accentTile else Tn.tile)
                 .border(if (inScope) 2.dp else 1.dp, if (inScope) Tn.blue else Tn.line, TileShape)
                 .combinedClickable(
                     onClickLabel = if (inScope) "Show all computers" else "Show only ${d.name}",
@@ -217,17 +230,17 @@ private fun ComputerCard(d: DeviceUi, onWifi: Boolean, inScope: Boolean, onScope
             Sym(deviceIcon(d.type), null, Modifier.padding(top = 1.dp), tint = if (d.online) Tn.blue else Tn.sub, size = 24.dp)
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    T(d.name, Modifier.weight(1f), size = 16, weight = FontWeight.SemiBold, maxLines = 1)
+                    T(d.name, Modifier.weight(1f), size = 16, weight = FontWeight.SemiBold)
                     if (inScope) T("In scope", size = 12, color = Tn.blue, weight = FontWeight.Medium)
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(7.dp), verticalAlignment = Alignment.CenterVertically) {
                     if (d.online) Dot(Tn.green, 8.dp) else RingMark()
-                    T(linkLine(d, onWifi), size = 13, color = Tn.sub, maxLines = 1)
+                    T(linkLine(d, onWifi), size = 13, color = Tn.sub)
                 }
                 // The address helps with network and Tailscale problems.
                 val battery = d.battery?.let { "battery $it%" + if (d.charging) ", charging" else "" }
                 val ip = listOfNotNull(d.ip.takeIf { it.isNotBlank() }, battery).joinToString(" · ")
-                if (ip.isNotEmpty()) T(ip, size = 12, color = Tn.sub, family = Mono, maxLines = 1)
+                if (ip.isNotEmpty()) T(ip, size = 12, color = Tn.sub, family = Mono)
                 if (!d.online) T("Check that Flux runs on ${d.name}, and that both are on the same Wi-Fi.", size = 13, color = Tn.sub, lineHeight = 1.35f)
                 if (!d.online && d.canWake) WakeButton(d)
             }
@@ -349,7 +362,7 @@ private fun ScanDock(state: UiState, available: Int, shape: DockShape, onScan: (
                     available == 1 -> "1 computer to pair"
                     else -> "$available computers to pair"
                 },
-                size = 14, weight = FontWeight.SemiBold, maxLines = 1,
+                size = 14, weight = FontWeight.SemiBold,
             )
             T(
                 when {
@@ -357,13 +370,9 @@ private fun ScanDock(state: UiState, available: Int, shape: DockShape, onScan: (
                     state.lastScan > 0 -> "last scan ${agoText(state.lastScan, now)}"
                     else -> "pull down to scan"
                 },
-                size = 11, color = Tn.sub, family = Mono, maxLines = 1,
+                size = 11, color = Tn.sub, family = Mono,
             )
         }
-        Box(
-            Modifier.height(40.dp).alpha(if (scanning) DimAlpha else 1f).clip(RoundedCornerShape(12.dp)).background(Tn.line)
-                .clickable(enabled = !scanning, role = Role.Button, onClick = onScan).padding(horizontal = 14.dp),
-            contentAlignment = Alignment.Center,
-        ) { T("Scan again", size = 13, weight = FontWeight.SemiBold, maxLines = 1) }
+        FluxButton("Scan again", onScan, kind = ButtonKind.Tonal, enabled = !scanning)
     }
 }
