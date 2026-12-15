@@ -128,14 +128,21 @@ Scope {
     return paths.filter(function (p) { return p.startsWith("/") })
   }
 
-  // The image MIME types that Flux syncs, and the file extension of each.
-  // The clipboard probe picks the first type that the clipboard offers.
+  // The image MIME types that the shell host pastes, and the file
+  // extension of each. pasteFile checks the PNG magic, and the Qt host also
+  // writes PNG, so the list holds only PNG. Screenshots and browsers offer
+  // PNG.
   readonly property var pasteTypes: [
     { mime: "image/png", ext: "png" },
-    { mime: "image/jpeg", ext: "jpg" },
-    { mime: "image/webp", ext: "webp" },
-    { mime: "image/gif", ext: "gif" },
   ]
+
+  // The panel sets this while it shows. The clipboard probe runs only then,
+  // so the shell starts no wl-paste process while the panel is closed.
+  property bool pasteWatch: false
+  onPasteWatchChanged: {
+    if (pasteWatch) refreshPasteTypes()
+    else pasteTypesSeen = ""
+  }
 
   // The types that the clipboard offered when the probe last ran. "" until
   // the first probe answers, so a Ctrl+V before then does not take the
@@ -159,8 +166,8 @@ Scope {
   }
 
   // hasClipboardImage reports whether the clipboard held an image MIME
-  // type at the last probe. The probe runs at startup, after each failed
-  // paste, and once a second while a paste probe is idle.
+  // type at the last probe. The probe runs when the panel opens, and every
+  // 2 seconds while the panel shows.
   function hasClipboardImage() {
     if (pasteTypesSeen === "") return false
     for (var i = 0; i < pasteTypes.length; i++)
@@ -337,18 +344,15 @@ Scope {
     }
   }
 
-  Component.onCompleted: {
-    connectNow()
-    refreshPasteTypes()
-  }
+  Component.onCompleted: connectNow()
 
   // The clipboard of Wayland can change at any time. A probe that answers
   // after a paste keeps the types fresh for the next Ctrl+V. The probe is
-  // cheap (1 wl-paste call), so a slow timer is enough.
+  // 1 wl-paste call, and it runs only while the panel shows.
   Timer {
     interval: 2000
     repeat: true
-    running: true
+    running: root.pasteWatch
     onTriggered: root.refreshPasteTypes()
   }
 
