@@ -264,3 +264,75 @@ func TestRescanWithoutAvahi(t *testing.T) {
 		t.Fatal("Rescan resolved entries without Avahi")
 	}
 }
+
+// An Android device may announce over IPv6 mDNS but resolve to an IPv4
+// address. Refresh must accept either announcement protocol without changing
+// the requested address family or the authenticated connection transport.
+type ipv6AnnouncementAvahi struct {
+	dbus.BusObject
+	addr string
+}
+
+func (f *ipv6AnnouncementAvahi) Call(method string, _ dbus.Flags, args ...any) *dbus.Call {
+	if method != avahiServer+".ResolveService" || len(args) != 7 {
+		return &dbus.Call{Err: errors.New("unexpected method")}
+	}
+	protocol, ok := args[1].(int32)
+	if !ok || (protocol != -1 && protocol != 1) || args[5] != int32(0) {
+		return &dbus.Call{Err: errors.New("wrong announcement or address protocol")}
+	}
+	name := args[2].(string)
+	return &dbus.Call{Body: []any{int32(2), int32(1), name, serviceType, "local", "pixel.local", int32(0), f.addr, uint16(12100), [][]byte{[]byte("id=" + name), []byte("name=Pixel")}, uint32(0)}}
+}
+
+func TestRefreshIPv6AnnouncementIPv4Address(t *testing.T) {
+	found := make(chan MDNSPeer, 2)
+	m := &MDNS{self: "self", found: func(p MDNSPeer) { found <- p }, logf: func(string, ...any) {}, services: map[service]bool{}, noted: map[service]string{}}
+	m.setServer(&ipv6AnnouncementAvahi{addr: "192.168.1.44"})
+	m.Refresh("phone")
+	select {
+	case p := <-found:
+		if p.IP != "192.168.1.44" || p.DeviceID != "phone" || p.Port != 12100 {
+			t.Fatalf("unexpected peer: %+v", p)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("refresh ignored IPv6 announcement")
+	}
+	m.setServer(&ipv6AnnouncementAvahi{addr: "192.168.1.100"})
+	m.Refresh("phone")
+	select {
+	case p := <-found:
+		if p.IP != "192.168.1.100" {
+			t.Fatalf("refresh retained stale address: %+v", p)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("refresh did not find changed IPv4 address")
+	}
+}
+
+func TestBrowserIPv6AnnouncementIPv4Address(t *testing.T) {
+	found := make(chan MDNSPeer, 2)
+	server := &ipv6AnnouncementAvahi{addr: "192.168.1.44"}
+	m := &MDNS{self: "self", found: func(p MDNSPeer) { found <- p }, logf: func(string, ...any) {}, services: map[service]bool{}, noted: map[service]string{}}
+	m.setServer(server)
+	a := &avahi{server: server, browser: "/browser/1"}
+	sig := browserSignal("ItemNew", "/browser/1", "phone")
+	sig.Body[1] = int32(1)
+	m.item(a, sig)
+	select {
+	case p := <-found:
+		if p.IP != "192.168.1.44" {
+			t.Fatalf("unexpected peer: %+v", p)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("browser ignored IPv6 announcement")
+	}
+	if n := m.Rescan(); n != 1 {
+		t.Fatalf("Rescan counted %d devices, want 1", n)
+	}
+	select {
+	case <-found:
+	case <-time.After(time.Second):
+		t.Fatal("rescan ignored IPv6 announcement")
+	}
+}
