@@ -390,23 +390,6 @@ func checkLiveTerminal(server string, fluxd *State, out io.Writer, check func(ok
 	}
 }
 
-// herdrCoreNote returns the doctor line for herdr-core. The Herdr app runs
-// herdr-core with its own socket, and Flux reads only the herdr server. The
-// line is empty when the socket does not exist or the herdr server answers.
-func herdrCoreNote(serverRuns bool) string {
-	if serverRuns {
-		return ""
-	}
-	dir := os.Getenv("XDG_RUNTIME_DIR")
-	if dir == "" {
-		return ""
-	}
-	if _, err := os.Stat(filepath.Join(dir, "herdr-core", "default.sock")); err != nil {
-		return ""
-	}
-	return "- herdr-core runs, but Flux reads only the herdr server. Agents of the Herdr app do not show on the phone."
-}
-
 // herdrDown reports whether err is a plain connection failure to the
 // herdr socket: the socket does not exist, or nothing listens on it.
 func herdrDown(err error) bool {

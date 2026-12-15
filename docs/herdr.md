@@ -46,14 +46,8 @@ When herdr runs and `herdr_control = true`, `flux-cli doctor` prints these lines
 
 With herdr 0.9.1 or 0.9.2, the phone shows the agents, and the second line names the problem and the fix.
 
-When the Herdr app runs herdr-core and the herdr server does not run, `flux-cli doctor` prints this line:
-
-```text
-- herdr-core runs, but Flux reads only the herdr server. Agents of the Herdr app do not show on the phone.
-```
-
-Flux reads only the herdr server.
-To show the agents on the phone, run them in the herdr server.
+When herdr-core is installed, `flux-cli doctor` also prints a line for the Herdr app.
+See [Use the herdr app](#use-the-herdr-app).
 
 The live terminal is optional.
 With `herdr_control = false`, the second line is a note and not a problem:
@@ -708,7 +702,7 @@ A terminal of the app takes text only with Enter after it.
 4. `~/.local/state/herdr-core/default/default.sock`
 
 `fluxd` checks that the socket belongs to the same user.
-herdr = true in config.toml turns the herdr app on and off with herdr.
+`herdr = true` in `config.toml` turns the herdr app on and off with herdr.
 `flux-cli doctor` prints a line about herdr-core when it is installed:
 
 ```text
@@ -1089,7 +1083,7 @@ It also has `cli` with the `path`, the `version`, and the `error` of the version
 | Problem | Next step |
 | --- | --- |
 | The **Terminals** entry is missing in the menu of a computer chat | Set `herdr_control = true` and `herdr_terminals = true`, and update `fluxd` and Flux for Android. The entry shows only when the computer sends `flux.herdr` and allows terminals. |
-| An agent shows in the Herdr app and not on the phone | Run `flux-cli doctor`. When it says that herdr-core runs, Flux reads only the herdr server. Run the agent in the herdr server. |
+| An agent shows in the Herdr app and not on the phone | Pick `herdr-app` in the session picker. Then run `flux-cli doctor` and read the herdr-core line. See [Use the herdr app](#use-the-herdr-app). |
 | A notification has no action and ends with `Read only` | **Agent control** is off on that computer. Turn it on with the Access card in Flux on the computer. |
 | A notification has no choice actions | The question has 4 numbered choices or more, or the notification is for a finished agent. Open the thread to answer. |
 | An action of a notification opens the thread and sends nothing | The question changed, the link is closed, or the phone runs Android 10 or 11. Read the thread and pick again. |
