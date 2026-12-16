@@ -216,9 +216,25 @@ Item {
       }
 
       // A text or a link. A link opens in the browser.
+      // Plain text can be marked with the mouse and copied.
+      TextEdit {
+        visible: root.body !== "" && root.link === ""
+        width: parent.width
+        text: Fmt.linkify(root.body, Theme.accent)
+        readOnly: true
+        selectByMouse: true
+        textFormat: TextEdit.RichText
+        onLinkActivated: function (l) { Qt.openUrlExternally(l) }
+        color: Theme.fg
+        selectionColor: Theme.accent
+        selectedTextColor: Theme.bg
+        font.family: Theme.font
+        font.pixelSize: Theme.size
+        wrapMode: TextEdit.WrapAtWordBoundaryOrAnywhere
+      }
       Txt {
         id: bodyText
-        visible: root.body !== ""
+        visible: root.body !== "" && root.link !== ""
         width: parent.width
         text: root.body
         color: root.link !== "" ? Theme.accent : Theme.fg

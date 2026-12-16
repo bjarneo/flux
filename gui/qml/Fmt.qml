@@ -3,6 +3,18 @@ import QtQuick
 
 // Text helpers for sizes, rates, times, device labels, and icons.
 QtObject {
+  // Plain text as HTML for a rich TextEdit: text is escaped, and each
+  // http(s) address becomes a link in the given color.
+  function linkify(text, color) {
+    var esc = String(text || "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/\n/g, "<br>")
+    return esc.replace(/https?:\/\/[^\s<]+/g, function (u) {
+      var tail = ""
+      var m = u.match(/[.,;:!?)\]]+$/)
+      if (m) { tail = m[0]; u = u.slice(0, -tail.length) }
+      return '<a href="' + u + '" style="color:' + color + '">' + u + "</a>" + tail
+    })
+  }
+
   function bytes(n) {
     if (n === undefined || n === null || n < 0) return ""
     if (n < 1000) return n + " B"
