@@ -94,6 +94,26 @@ func TestCallPauseUsesOnlyFirstEvent(t *testing.T) {
 	}
 }
 
+func TestCallLeavesBeamTVRemoteAloneButPausesCasts(t *testing.T) {
+	m := &fakeMedia{players: []desktop.Player{{
+		Name: "beam_tv", Bus: "org.mpris.MediaPlayer2.beam_tv",
+		TrackID: "/org/beam_tv/tv", Playing: true,
+	}}}
+	var c callPause
+	c.pause(m)
+	c.resume(m)
+	if len(m.actions) != 0 {
+		t.Fatalf("sent keys to a TV with assumed playback: %v", m.actions)
+	}
+
+	m.players[0].TrackID = "/org/beam_tv/cast/0"
+	c.pause(m)
+	c.resume(m)
+	if !slices.Equal(m.actions, []string{"beam_tv:Pause", "beam_tv:Play"}) {
+		t.Fatalf("cast actions: %v", m.actions)
+	}
+}
+
 func TestCallResumeAfterPlayerRenumbering(t *testing.T) {
 	m := &fakeMedia{players: []desktop.Player{
 		{Name: "mpv", Bus: "org.mpris.MediaPlayer2.mpv.instance1", Playing: true},
