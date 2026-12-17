@@ -490,7 +490,8 @@ Call-log access supplies the number, and contacts access supplies the name.
 Without those optional details, the notification shows **Unknown caller**.
 
 The daemon pauses desktop players that are active when the call starts.
-When the call ends, it resumes those players.
+When the call ends, it resumes a player only if the same track is still paused.
+A video that was already paused when the phone rang stays paused.
 A player that you manually resume during the call keeps its state.
 A missed call produces a notification.
 When the phone disconnects during a call, the call notification closes.

@@ -19,13 +19,20 @@ type fakeMedia struct {
 	actions []string
 }
 
-func (f *fakeMedia) Players() []desktop.Player { return slices.Clone(f.players) }
-
-func (f *fakeMedia) Action(name, action string) error {
-	f.actions = append(f.actions, name+":"+action)
+func (f *fakeMedia) Players() []desktop.Player {
 	for i := range f.players {
-		if f.players[i].Name == name {
-			f.players[i].Playing = action == "Play"
+		if f.players[i].Bus == "" {
+			f.players[i].Bus = f.players[i].Name
+		}
+	}
+	return slices.Clone(f.players)
+}
+
+func (f *fakeMedia) ActionOnBus(bus, action string) error {
+	for _, pl := range f.players {
+		if pl.Bus == bus {
+			f.actions = append(f.actions, pl.Name+":"+action)
+			f.set(pl.Name, action == "Play")
 		}
 	}
 	return nil
@@ -34,13 +41,13 @@ func (f *fakeMedia) Action(name, action string) error {
 func (f *fakeMedia) set(name string, playing bool) {
 	for i := range f.players {
 		if f.players[i].Name == name {
-			f.players[i].Playing = playing
+			f.players[i].Playing, f.players[i].Paused = playing, !playing
 		}
 	}
 }
 
 func TestCallPausePausesOnlyPlayingPlayers(t *testing.T) {
-	m := &fakeMedia{players: []desktop.Player{{Name: "spotify", Playing: true}, {Name: "mpv"}, {Name: "firefox", Playing: true}}}
+	m := &fakeMedia{players: []desktop.Player{{Name: "spotify", Playing: true}, {Name: "mpv", Paused: true}, {Name: "firefox", Playing: true}}}
 	var c callPause
 	c.pause(m)
 	if !slices.Equal(m.actions, []string{"spotify:Pause", "firefox:Pause"}) {
@@ -58,6 +65,67 @@ func TestCallPausePausesOnlyPlayingPlayers(t *testing.T) {
 	}
 	if len(c.paused) != 0 {
 		t.Fatalf("the list must be empty after the call: %v", c.paused)
+	}
+}
+
+func TestCallPauseUsesOnlyFirstEvent(t *testing.T) {
+	m := &fakeMedia{players: []desktop.Player{{Name: "chromium", Paused: true}}}
+	d := &Daemon{cfg: &config.Config{PauseMediaOnCall: true}, callPlayers: m}
+	dev := &Device{ID: "p1", Paired: true}
+
+	// The video was paused when the phone rang. Later packets for the
+	// same call must not add it to the players to resume.
+	d.callEvent(dev, nil, callBody{Event: "ringing"})
+	m.set("chromium", true)
+	d.callEvent(dev, nil, callBody{Event: "ringing"})
+	d.callEvent(dev, nil, callBody{Event: "talking"})
+	m.set("chromium", false)
+	d.callEvent(dev, nil, callBody{Event: "talking", IsCancel: "true"})
+	if len(m.actions) != 0 {
+		t.Fatalf("call touched a video paused before ringing: %v", m.actions)
+	}
+
+	// A new call can start directly with talking.
+	m.set("chromium", true)
+	d.callEvent(dev, nil, callBody{Event: "talking"})
+	d.callEvent(dev, nil, callBody{Event: "talking", IsCancel: "true"})
+	if !slices.Equal(m.actions, []string{"chromium:Pause", "chromium:Play"}) {
+		t.Fatalf("next call: %v", m.actions)
+	}
+}
+
+func TestCallResumeAfterPlayerRenumbering(t *testing.T) {
+	m := &fakeMedia{players: []desktop.Player{
+		{Name: "mpv", Bus: "org.mpris.MediaPlayer2.mpv.instance1", Playing: true},
+		{Name: "mpv 2", Bus: "org.mpris.MediaPlayer2.mpv.instance2", Paused: true},
+	}}
+	var c callPause
+	c.pause(m)
+	// The first player closes. The paused second player inherits its name.
+	m.players = m.players[1:]
+	m.players[0].Name = "mpv"
+	c.resume(m)
+	if !slices.Equal(m.actions, []string{"mpv:Pause"}) {
+		t.Fatalf("resumed a different player: %v", m.actions)
+	}
+}
+
+func TestCallResumeRequiresSamePausedTrack(t *testing.T) {
+	m := &fakeMedia{players: []desktop.Player{
+		{Name: "firefox", Playing: true, TrackID: "/track/1"},
+		{Name: "chromium", Playing: true, Title: "First video"},
+		{Name: "vlc", Playing: true},
+	}}
+	var c callPause
+	c.pause(m)
+	// Each browser now controls a different tab. VLC stopped.
+	m.players[0].TrackID = "/track/2"
+	m.players[1].Title = "Another video"
+	m.players[2].Paused = false
+	m.actions = nil
+	c.resume(m)
+	if len(m.actions) != 0 {
+		t.Fatalf("started a different track or a stopped player: %v", m.actions)
 	}
 }
 
@@ -80,7 +148,7 @@ func telephonyPacket(body map[string]any) *proto.Packet {
 }
 
 func TestHandleTelephony(t *testing.T) {
-	m := &fakeMedia{players: []desktop.Player{{Name: "spotify", Playing: true}, {Name: "mpv"}}}
+	m := &fakeMedia{players: []desktop.Player{{Name: "spotify", Playing: true}, {Name: "mpv", Paused: true}}}
 	d := &Daemon{cfg: &config.Config{PauseMediaOnCall: true}, logger: log.New(io.Discard, "", 0), callPlayers: m}
 	dev := &Device{ID: "p1", Name: "Pixel 8", Paired: true}
 
@@ -143,7 +211,7 @@ type stuckMedia struct{ release chan struct{} }
 
 func (s *stuckMedia) Players() []desktop.Player { <-s.release; return nil }
 
-func (s *stuckMedia) Action(string, string) error { <-s.release; return nil }
+func (s *stuckMedia) ActionOnBus(string, string) error { <-s.release; return nil }
 
 // TestTelephonyDoesNotBlockReadLoop checks that a call event returns at
 // once while the players do not answer. The read loop of the phone then
@@ -209,7 +277,7 @@ func (s *slowMedia) Players() []desktop.Player {
 	return nil
 }
 
-func (s *slowMedia) Action(string, string) error { return nil }
+func (s *slowMedia) ActionOnBus(string, string) error { return nil }
 
 // TestCallEventReadsNameUnderLock checks that a call event on the media
 // worker reads the device name under the lock, while a new identity of the
