@@ -490,14 +490,23 @@ Item {
             height: msg.implicitHeight + 18
             color: modelData.outgoing ? Theme.accent : Theme.bg3
             opacity: modelData.pending ? 0.6 : 1
-            Txt {
+            // Selectable: the mouse marks text, Ctrl+C copies it.
+            TextEdit {
               id: msg
               x: 13
               y: 9
               width: Math.min(implicitWidth, thread.width * 0.7 - 26)
-              text: modelData.body || ""
+              text: Fmt.linkify(modelData.body, modelData.outgoing ? Theme.bg : Theme.accent)
+              readOnly: true
+              selectByMouse: true
+              textFormat: TextEdit.RichText
+              onLinkActivated: function (l) { Qt.openUrlExternally(l) }
               color: modelData.outgoing ? Theme.bg : Theme.fg
-              wrapMode: Text.Wrap
+              selectionColor: modelData.outgoing ? Theme.bg : Theme.accent
+              selectedTextColor: modelData.outgoing ? Theme.accent : Theme.bg
+              font.family: Theme.font
+              font.pixelSize: Theme.size
+              wrapMode: TextEdit.Wrap
             }
           }
           Txt {
