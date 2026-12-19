@@ -40,11 +40,6 @@ func (c *callPause) pause(m callMedia) {
 	}
 	c.paused = make(map[callTrack]bool)
 	for _, pl := range m.Players() {
-		// Beam's TV remote assumes playback until it sends a key. It
-		// cannot see a pause on the TV itself. Cast tracks report state.
-		if pl.Bus == "org.mpris.MediaPlayer2.beam_tv" && pl.TrackID == "/org/beam_tv/tv" {
-			continue
-		}
 		if pl.Playing && m.ActionOnBus(pl.Bus, "Pause") == nil {
 			c.paused[callTrack{pl.Bus, pl.TrackID, pl.Title}] = true
 		}
