@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<policyconfig>
+  <vendor>Omarchy Flux</vendor>
+  <action id="org.omarchy.flux.sudo">
+    <description>Authenticate a local sudo request</description>
+    <message>Authenticate sudo on $(terminal)</message>
+    <defaults>
+      <allow_any>no</allow_any>
+      <allow_inactive>no</allow_inactive>
+      <allow_active>auth_self</allow_active>
+    </defaults>
+  </action>
+</policyconfig>
