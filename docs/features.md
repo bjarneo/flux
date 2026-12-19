@@ -335,6 +335,15 @@ Enable notification access on the phone to show its notifications on the desktop
 **Share notifications** on the phone sends them to each connected paired computer.
 The desktop notification shows the icon of the app on the phone.
 
+Each notification has a **Copy** action.
+The action puts the title and the text on the clipboard of the desktop, on 2 lines.
+When the title and the text hold exactly 1 code of 4 to 8 digits, the action is **Copy code**.
+It puts only the code on the clipboard.
+A digit, a letter, or `-` next to the digits means that they are not a code.
+The Notifications page of the Flux window has a copy key on each notification.
+The copy sends nothing to the phone and does not dismiss the notification.
+The clipboard sync sends the copied text to the phone as it does for any local copy.
+
 Some notifications stay on the phone:
 
 - A notification that the lock screen hides, because the notification or its channel has the visibility `VISIBILITY_SECRET`.

@@ -145,7 +145,7 @@ A device that is not paired shows only while it has a link.
 | Device | `ring`, `ping` |
 | Sharing | `clipboard.send`, `clipboard.copy`, `share.files`, `share.text`, `share.url`, `transfer.cancel` |
 | Commands | `commands.add`, `commands.remove`, `commands.run` |
-| Notifications | `notification.dismiss`, `notification.dismissAll`, `notification.reply`, `notification.action`, `notify.send` |
+| Notifications | `notification.dismiss`, `notification.dismissAll`, `notification.reply`, `notification.action`, `notification.copy`, `notify.send` |
 | Text messages | `sms.refresh`, `sms.thread`, `sms.send` |
 | Streams | `webcam.start`, `webcam.config`, `webcam.stop`, `mic.start`, `mic.stop`, `speaker.start`, `speaker.stop`, `screen.stop`, `desktop.stop`, `browse.stop` |
 | Approval | `approve.request`, `approve.wait`, `approve.enroll`, `approve.cancel` |
@@ -185,6 +185,7 @@ Without `device`, a method uses the only connected paired device.
 | `notification.dismissAll` | `device`. The result has the number that it `dismissed`. |
 | `notification.reply` | `device`, `id`, `message` |
 | `notification.action` | `device`, `id`, `action` |
+| `notification.copy` | `device`, `id`. It puts the code, or the title and the text, on the clipboard of this computer. |
 | `notify.send` | `device`, `title`, `body`. It shows a notification on the device. |
 | `sms.refresh`, `sms.thread`, `sms.send` | See [text messages](#text-messages). |
 | `webcam.start`, `mic.start`, `speaker.start` | An optional `device`. See [start a stream](#start-a-stream). |

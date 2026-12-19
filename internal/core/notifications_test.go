@@ -228,3 +228,66 @@ func TestNotificationIcon(t *testing.T) {
 		}
 	}
 }
+
+func TestNotificationCode(t *testing.T) {
+	for _, c := range []struct{ title, text, code, label string }{
+		{"Bank", "Use 482913 to sign in", "482913", "Copy code"},
+		{"Code 1234", "Hello", "1234", "Copy code"},
+		{"Bank", "Your code: 12345678.", "12345678", "Copy code"},
+		{"Shop", "Order 1234 ships in 2 days. Total 5678", "", "Copy"},
+		{"Anna", "Call +4791234567", "", "Copy"},
+		{"Bank", "Code 123 is short", "", "Copy"},
+		{"Bank", "Code 123456789 is long", "", "Copy"},
+		{"Bank", "Ticket AB1234 and 5678-9", "", "Copy"},
+		{"Plan", "Meeting on 2026-12-19", "", "Copy"},
+		{"Plan", "Meeting at 12:30", "", "Copy"},
+		{"Shop", "Total $12.50, was 1,299.00", "", "Copy"},
+		{"482913", "Use it now", "482913", "Copy code"},
+		{"Code 482913", "Same 482913 again", "", "Copy"},
+		{"", "", "", ""},
+	} {
+		n := &PhoneNotification{Title: c.title, Text: c.text}
+		if got := notificationCode(n); got != c.code {
+			t.Errorf("%q %q: code %q, want %q", c.title, c.text, got, c.code)
+		}
+		if got := copyLabel(n); got != c.label {
+			t.Errorf("%q %q: label %q, want %q", c.title, c.text, got, c.label)
+		}
+	}
+}
+
+func TestCopyNotification(t *testing.T) {
+	d := testDaemon()
+	dev := newDevice("p1")
+	dev.notifications = []*PhoneNotification{
+		{ID: "a", Title: "Bank", Text: "Use 482913 to sign in"},
+		{ID: "b", Title: "Anna", Text: "Call +4791234567"},
+		{ID: "c", Text: "Only text"},
+		{ID: "d"},
+	}
+	for id, want := range map[string]string{"a": "482913", "b": "Anna\nCall +4791234567", "c": "Only text"} {
+		if err := d.CopyNotification(dev, id); err != nil {
+			t.Fatalf("%s: %v", id, err)
+		}
+		if got, _ := d.clip.Get(); got != want {
+			t.Errorf("%s: clipboard %q, want %q", id, got, want)
+		}
+	}
+	var e *Error
+	for _, id := range []string{"d", "missing"} {
+		if err := d.CopyNotification(dev, id); !errors.As(err, &e) || e.Code != "not_found" {
+			t.Errorf("%s: %v", id, err)
+		}
+	}
+	// The desktop action copies and sends nothing to the phone.
+	d.clip.Set("")
+	d.onNotificationAction(0, "notif-copy:p1:"+b64("b"))
+	d.devices["p1"] = dev
+	d.onNotificationAction(0, "notif-copy:p1:"+b64("b"))
+	if got, _ := d.clip.Get(); got != "Anna\nCall +4791234567" {
+		t.Errorf("action: clipboard %q", got)
+	}
+	if len(dev.notifications) != 4 {
+		t.Errorf("%d notifications after copy", len(dev.notifications))
+	}
+}

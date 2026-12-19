@@ -140,6 +140,13 @@ Item {
               spacing: 10
               Txt { anchors.verticalCenter: parent.verticalCenter; text: Fmt.age(modelData.time); color: Theme.dim; font.pixelSize: 11 }
               IconAction {
+                visible: (modelData.title || "") !== "" || (modelData.text || "") !== ""
+                anchors.verticalCenter: parent.verticalCenter
+                icon: "copy"
+                tip: "Copy"
+                onClicked: root.view.call("notification.copy", { device: root.dev.id, id: modelData.id }, function () { root.view.toast("Copied to the clipboard") })
+              }
+              IconAction {
                 visible: modelData.dismissable !== false
                 anchors.verticalCenter: parent.verticalCenter
                 icon: "close"

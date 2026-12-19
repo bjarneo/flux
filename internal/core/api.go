@@ -434,6 +434,8 @@ func (d *Daemon) Call(ctx context.Context, method string, raw json.RawMessage) (
 		return map[string]any{"dismissed": n}, nil
 	case "notification.reply":
 		return ok, d.ReplyNotification(dev, p.ID, p.Message)
+	case "notification.copy":
+		return ok, d.CopyNotification(dev, p.ID)
 	case "notification.action":
 		return ok, d.NotificationAction(dev, p.ID, p.Action)
 	case "sms.refresh":
@@ -461,7 +463,7 @@ var deviceMethods = map[string]bool{
 	"addresses.add": true, "addresses.remove": true,
 	"ring": true, "ping": true,
 	"clipboard.send": true, "share.files": true, "share.text": true, "share.url": true,
-	"notification.dismiss": true, "notification.dismissAll": true, "notification.reply": true, "notification.action": true,
+	"notification.dismiss": true, "notification.dismissAll": true, "notification.reply": true, "notification.action": true, "notification.copy": true,
 	"sms.refresh": true, "sms.thread": true, "sms.send": true,
 	"notify.send":    true,
 	"update.sendApp": true,

@@ -14,6 +14,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 	"unicode/utf8"
 
 	"flux/internal/config"
@@ -318,6 +319,9 @@ func (d *Daemon) showNotification(dev *Device, n *PhoneNotification) {
 		for _, a := range n.Actions {
 			actions = append(actions, desktop.Action{Key: "notif-action:" + dev.ID + ":" + b64(n.ID) + ":" + b64(a), Label: a})
 		}
+		if label := copyLabel(n); label != "" {
+			actions = append(actions, desktop.Action{Key: "notif-copy:" + dev.ID + ":" + b64(n.ID), Label: label})
+		}
 		if n.Clear {
 			actions = append(actions, desktop.Action{Key: "notif-dismiss:" + dev.ID + ":" + b64(n.ID), Label: "Dismiss on phone"})
 		}
@@ -507,6 +511,94 @@ func (d *Daemon) NotificationAction(dev *Device, id, action string) error {
 	return d.send(dev, proto.New(proto.TypeNotificationAction, map[string]any{"key": id, "action": action}))
 }
 
+// notificationCode returns the code in the title and the text of a phone
+// notification. A code is exactly 1 group of 4 to 8 digits with no digit,
+// letter, or "-" next to it. It returns "" when there is no code or more
+// than 1 group of digits that fits.
+func notificationCode(n *PhoneNotification) string {
+	code := ""
+	for _, s := range []string{n.Title, n.Text} {
+		rs := []rune(s)
+		for i := 0; i < len(rs); {
+			if !isASCIIDigit(rs[i]) {
+				i++
+				continue
+			}
+			j := i
+			for j < len(rs) && isASCIIDigit(rs[j]) {
+				j++
+			}
+			if j-i >= 4 && j-i <= 8 && !joinsCode(rs, i-1) && !joinsCode(rs, j) {
+				if code != "" {
+					return ""
+				}
+				code = string(rs[i:j])
+			}
+			i = j
+		}
+	}
+	return code
+}
+
+func isASCIIDigit(r rune) bool { return r >= '0' && r <= '9' }
+
+// joinsCode reports whether the rune at i, if it exists, is a letter or a
+// "-". A digit next to the group is part of the group.
+func joinsCode(rs []rune, i int) bool {
+	if i < 0 || i >= len(rs) {
+		return false
+	}
+	return rs[i] == '-' || unicode.IsLetter(rs[i])
+}
+
+// copyLabel returns the label of the Copy action of n. It returns "" when
+// n has no title and no text.
+func copyLabel(n *PhoneNotification) string {
+	switch {
+	case notificationCode(n) != "":
+		return "Copy code"
+	case n.Title != "" || n.Text != "":
+		return "Copy"
+	}
+	return ""
+}
+
+// copyText returns the text that the Copy action puts on the clipboard.
+func copyText(n *PhoneNotification) string {
+	if code := notificationCode(n); code != "" {
+		return code
+	}
+	return strings.Join(nonEmpty(n.Title, n.Text), "\n")
+}
+
+func nonEmpty(list ...string) []string {
+	var out []string
+	for _, s := range list {
+		if s != "" {
+			out = append(out, s)
+		}
+	}
+	return out
+}
+
+// CopyNotification puts the code, or the title and the text, of a phone
+// notification on the local clipboard. It sends nothing to the phone and
+// does not dismiss the notification. The clipboard follows the same rules
+// as any other local copy.
+func (d *Daemon) CopyNotification(dev *Device, id string) error {
+	d.mu.Lock()
+	n := findNotification(dev.notifications, id)
+	d.mu.Unlock()
+	if n == nil {
+		return apiErr("not_found", "The device has no notification %s", id)
+	}
+	text := copyText(n)
+	if text == "" {
+		return apiErr("not_found", "The notification has no text")
+	}
+	return d.clip.Set(text)
+}
+
 // onNotificationAction handles a click on a button of a desktop
 // notification that fluxd showed.
 func (d *Daemon) onNotificationAction(_ uint32, key string) {
@@ -537,6 +629,11 @@ func (d *Daemon) onNotificationAction(_ uint32, key string) {
 		devID, id, _ := strings.Cut(rest, ":")
 		if dev := d.lookup(devID); dev != nil {
 			_ = d.DismissNotification(dev, unb64(id))
+		}
+	case "notif-copy":
+		devID, id, _ := strings.Cut(rest, ":")
+		if dev := d.lookup(devID); dev != nil {
+			_ = d.CopyNotification(dev, unb64(id))
 		}
 	case "notif-action":
 		parts := strings.SplitN(rest, ":", 3)
