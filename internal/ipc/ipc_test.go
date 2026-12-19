@@ -93,6 +93,11 @@ func subscribe(t *testing.T, h *testHandler, path string) net.Conn {
 // A client that reads nothing must not block the sender of events, and it
 // loses its connection when its queue is full.
 func TestSlowClientDoesNotBlock(t *testing.T) {
+	// The write timeout must not free the sender. Only the queue limit
+	// can close the client within the deadline of this test.
+	old := writeTimeout
+	writeTimeout = time.Hour
+	t.Cleanup(func() { writeTimeout = old })
 	h, path := serveTest(t)
 	subscribe(t, h, path)
 	h.mu.Lock()

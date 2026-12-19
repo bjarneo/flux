@@ -121,7 +121,7 @@ const maxQueued = 256
 
 // writeTimeout is the time that 1 write to a client can take. A client that
 // reads nothing for this time loses its connection.
-const writeTimeout = 5 * time.Second
+var writeTimeout = 5 * time.Second
 
 // writer sends the messages of 1 connection from 1 goroutine, so a slow
 // client does not block fluxd. It keeps only the newest state event.
