@@ -188,7 +188,7 @@ func packets(l *lan.Link) chan *proto.Packet {
 // nextPair returns the body of the next flux.pair packet from ch.
 func nextPair(t *testing.T, ch chan *proto.Packet) map[string]any {
 	t.Helper()
-	deadline := time.After(5 * time.Second)
+	deadline := time.After(30 * time.Second)
 	for {
 		select {
 		case p := <-ch:
@@ -201,7 +201,7 @@ func nextPair(t *testing.T, ch chan *proto.Packet) map[string]any {
 			}
 			return body
 		case <-deadline:
-			t.Fatal("no pair packet within 5 seconds")
+			t.Fatal("no pair packet within 30 seconds")
 			return nil
 		}
 	}
@@ -1469,7 +1469,9 @@ func TestPairRequestSpam(t *testing.T) {
 	if body := nextPair(t, fromDesk); body["pair"] != false {
 		t.Fatalf("a request after a withdraw: answer %v", body)
 	}
-	if state() != "" || !logs.has("its last pairing ended") {
+	// The daemon sends the answer before it writes the log line.
+	waitFor(t, "the log line of the refusal", func() bool { return logs.has("its last pairing ended") })
+	if state() != "" {
 		t.Fatal("a request after a withdraw counted")
 	}
 

@@ -76,16 +76,20 @@ func (p *sshPhone) handle(pk *proto.Packet) {
 
 func (p *sshPhone) answer(b map[string]any, mode string, delay time.Duration) {
 	time.Sleep(delay)
-	defer func() {
+	// The request ends before the reply leaves. The daemon sends the next
+	// request as soon as it gets the reply, and a slow machine can run
+	// that handler before this goroutine ends.
+	release := func() {
 		p.mu.Lock()
 		p.open--
 		p.mu.Unlock()
-	}()
+	}
 	id := b["id"].(string)
 	data, _ := base64.StdEncoding.DecodeString(b["data"].(string))
 	reply := map[string]any{"kind": "signed", "id": id}
 	switch mode {
 	case "silent":
+		release()
 		return
 	case "deny":
 		reply["denied"] = true
@@ -106,6 +110,7 @@ func (p *sshPhone) answer(b map[string]any, mode string, delay time.Duration) {
 		}
 		reply["signature"] = base64.StdEncoding.EncodeToString(der)
 	}
+	release()
 	_ = p.link.Send(proto.New(proto.TypeFluxSSH, reply))
 }
 

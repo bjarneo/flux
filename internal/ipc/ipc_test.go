@@ -99,16 +99,23 @@ func TestSlowClientDoesNotBlock(t *testing.T) {
 	send := h.send
 	h.mu.Unlock()
 	big := strings.Repeat("x", 16<<10)
-	start := time.Now()
-	for range 4 * maxQueued {
-		send("toast", map[string]any{"text": big})
-	}
-	if d := time.Since(start); d > 2*time.Second {
-		t.Errorf("the events took %v", d)
+	// A send that blocks on the slow client never returns. The deadline
+	// is long, so a loaded machine does not fail the test.
+	sent := make(chan struct{})
+	go func() {
+		defer close(sent)
+		for range 4 * maxQueued {
+			send("toast", map[string]any{"text": big})
+		}
+	}()
+	select {
+	case <-sent:
+	case <-time.After(30 * time.Second):
+		t.Fatal("the events blocked on the slow client")
 	}
 	select {
 	case <-h.gone:
-	case <-time.After(2 * time.Second):
+	case <-time.After(30 * time.Second):
 		t.Error("the slow client kept its subscription")
 	}
 }

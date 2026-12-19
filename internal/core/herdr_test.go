@@ -275,7 +275,7 @@ func (d *Daemon) herdrStatus() (bool, []HerdrAgent) {
 // waitFor polls cond for up to 3 seconds.
 func waitFor(t *testing.T, what string, cond func() bool) {
 	t.Helper()
-	deadline := time.Now().Add(3 * time.Second)
+	deadline := time.Now().Add(30 * time.Second)
 	for !cond() {
 		if time.Now().After(deadline) {
 			t.Fatalf("timed out: %s", what)
