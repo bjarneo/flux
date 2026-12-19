@@ -389,6 +389,15 @@ jobs:
               echo "- $title by $by ([\`${hash:0:7}\`](https://github.com/$REPO/commit/$hash))"
             done
             echo
+            echo '## Android APK'
+            echo
+            echo "- \`flux-android-${TAG#v}-arm64-v8a.apk\`: most phones, 64-bit ARM."
+            echo "- \`flux-android-${TAG#v}-armeabi-v7a.apk\`: older phones, 32-bit ARM."
+            echo "- \`flux-android-${TAG#v}-x86_64.apk\` and \`-x86.apk\`: emulators and x86 devices."
+            echo "- \`flux-android-${TAG#v}.apk\`: all of them, but larger."
+            echo
+            echo "Run \`flux-cli update --phone\` to send the right APK to a phone."
+            echo
             echo '## Checksums (SHA256)'
             echo
             echo '```'

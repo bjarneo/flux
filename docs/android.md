@@ -45,7 +45,10 @@ If the state is `unauthorized`, accept the **Allow USB debugging** prompt on the
 Download `flux-android-VERSION.apk`, `SHA256SUMS`, and `SHA256SUMS.sig` from the same GitHub release.
 This universal APK runs on every supported phone.
 Each release also has a smaller APK for each ABI: `flux-android-VERSION-arm64-v8a.apk`, `flux-android-VERSION-armeabi-v7a.apk`, `flux-android-VERSION-x86.apk`, and `flux-android-VERSION-x86_64.apk`.
-Most phones need `arm64-v8a`.
+Most phones need `arm64-v8a`, which is 64-bit ARM.
+Older 32-bit ARM phones need `armeabi-v7a`.
+Emulators and x86 devices need `x86_64` or `x86`.
+To send the right APK to a phone, run `flux-cli update --phone`.
 To find the ABI of a phone, run `adb shell getprop ro.product.cpu.abi`.
 All five APKs have the same version code and the same signing key.
 An update installs over any of them.
@@ -359,7 +362,7 @@ To run the JVM tests for packets, identity, certificates, and the verification k
 The release task also checks the R8-optimized build.
 A release build makes 5 APKs in `app/build/outputs/apk/release/`: `app-universal-release-unsigned.apk` and one `app-ABI-release-unsigned.apk` for each of `arm64-v8a`, `armeabi-v7a`, `x86`, and `x86_64`.
 A debug build makes one APK with all 4 ABIs.
-A run that has a debug task and a release task also makes one APK for each. To force the split, add `-PfluxAbiSplits=true`.
+A run with a debug task and a release task makes one universal release APK, because the split is off. To force the split, add `-PfluxAbiSplits=true`.
 
 To test the app against a desktop peer without a firewall rule, run the test peer. It connects through `adb forward`, pairs, and sends sample battery, command, and media packets. Open Flux on the phone first, because the phone takes a new computer only while the app is on screen:
 
