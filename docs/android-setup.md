@@ -125,7 +125,7 @@ These paths need no setup and no extra permission.
 
 ### Distribution
 
-Each GitHub release has `flux-android-VERSION.apk` and `SHA256SUMS`.
+Each GitHub release has the universal `flux-android-VERSION.apk`, a smaller `flux-android-VERSION-ABI.apk` for each ABI, and `SHA256SUMS`.
 When the release signing key is set, the release also has `SHA256SUMS.sig`, the signature of `SHA256SUMS`.
 Check the signature before you check the APK against `SHA256SUMS`.
 All release APKs use one persistent release key.

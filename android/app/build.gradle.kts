@@ -15,6 +15,14 @@ require(releaseCredentials.all { it.isNullOrBlank() } || releaseCredentials.all 
 val fluxVersionCode = providers.environmentVariable("FLUX_VERSION_CODE").orElse("1").get().toInt()
 require(fluxVersionCode in 1..2100000000) { "FLUX_VERSION_CODE must be between 1 and 2100000000." }
 
+// Split the APK by ABI only for a build that asks for a release and no debug
+// task. A debug build, or a run with both, makes 1 APK with all 4 ABIs.
+// -PfluxAbiSplits=true or false overrides the rule.
+val fluxAbiSplits = providers.gradleProperty("fluxAbiSplits").orNull?.toBoolean()
+    ?: gradle.startParameter.taskNames.let { tasks ->
+        tasks.any { it.contains("release", ignoreCase = true) } && tasks.none { it.contains("debug", ignoreCase = true) }
+    }
+
 android {
     namespace = "org.omarchy.flux"
     compileSdk = 36
@@ -50,6 +58,20 @@ android {
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
+    }
+
+    // A release build makes 1 APK for each ABI and 1 universal APK with all
+    // 4 ABIs. A debug build stays 1 APK, because the emulator and the debug
+    // scripts expect app-debug.apk. All APKs share the versionCode. The
+    // sideload installer needs only the same signing key and a versionCode
+    // that is not lower, so an update works in place from any of them.
+    splits {
+        abi {
+            isEnable = fluxAbiSplits
+            reset()
+            include("arm64-v8a", "armeabi-v7a", "x86", "x86_64")
+            isUniversalApk = true
+        }
     }
 
     buildFeatures {

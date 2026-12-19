@@ -108,9 +108,11 @@ gh secret set KEY_ALIAS --env release
 gh secret set KEY_PASSWORD --env release
 ```
 
-The `apk` job builds `app-release-unsigned.apk` with Gradle and has no secrets.
-The `apk-sign` job gets that APK and checks its SHA-256 checksum from the `apk` job.
-Then it aligns the APK with `zipalign` and signs it with `apksigner` from the Android SDK of the runner.
+The `apk` job builds 5 unsigned APKs with Gradle and has no secrets: the universal APK and one APK for each ABI.
+It writes the list `unsigned.sha256` with the SHA-256 checksum of each APK.
+The `apk-sign` job gets the APKs and checks the list against the checksum from the `apk` job.
+Then it checks each APK against the list, aligns it with `zipalign`, and signs it with `apksigner` from the Android SDK of the runner.
+All 5 APKs have the same version code and the same signing key.
 This job runs no Gradle and no third-party action, so build plugins and dependencies never see the key.
 The job restores the keystore in the runner's temporary directory and removes it at the end of the step.
 
@@ -121,7 +123,8 @@ The SHA-256 digest of the Flux release certificate is:
 a9af3fb3886f2c7cf4e2c9d93824aed23314d4e4fb36a364373064aa11700884
 ```
 
-The release includes `android-certificate.txt` with the output of `apksigner verify --print-certs`.
+The job checks the certificate of each of the 5 APKs.
+The release includes `android-certificate.txt` with the output of `apksigner verify --print-certs` for the universal APK.
 
 A leaked key needs a key rotation.
 APK Signature Scheme v3 supports rotation with a signing lineage, which `apksigner rotate` makes.
@@ -152,8 +155,8 @@ cd android
 ```
 
 Use the code of the version, as the release workflow does.
-The output is `android/app/build/outputs/apk/release/app-release.apk` relative to the repository root.
-Without signing variables, Gradle produces `app-release-unsigned.apk` instead.
+The output is `android/app/build/outputs/apk/release/app-universal-release.apk` and `app-ABI-release.apk` for each ABI, relative to the repository root.
+Without signing variables, Gradle produces `app-universal-release-unsigned.apk` and `app-ABI-release-unsigned.apk` instead.
 Partial signing credentials stop the build.
 
 ## AUR setup
@@ -318,7 +321,8 @@ Artifacts include:
 
 - `omarchy-flux-VERSION-1-x86_64.pkg.tar.zst`.
 - An Arch debug-symbol package when makepkg enables it.
-- `flux-android-VERSION.apk`.
+- `flux-android-VERSION.apk`, the universal APK with all 4 ABIs.
+- `flux-android-VERSION-arm64-v8a.apk`, `flux-android-VERSION-armeabi-v7a.apk`, `flux-android-VERSION-x86.apk`, and `flux-android-VERSION-x86_64.apk`.
 - `flux-macos-VERSION.zip` with the universal macOS app.
 - `flux-ios-VERSION.ipa` with the unsigned iOS app.
 - `omarchy-flux-VERSION-aur.tar.gz` with `PKGBUILD`, `.SRCINFO`, and the install hook.
@@ -329,7 +333,8 @@ Artifacts include:
 Installed copies of Flux find their updates by these names.
 `flux-cli update` checks `SHA256SUMS.sig`, then checks `omarchy-flux-VERSION-PKGREL-ARCH.pkg.tar.zst` against `SHA256SUMS`.
 Then `sudo` copies the package into a new folder that only root can read, checks the copy again, and runs `pacman -U` on the copy.
-`fluxd` sends `flux-android-VERSION.apk` to a phone after the same checks.
+`fluxd` sends the APK of the ABI of the phone to the phone after the same checks.
+It sends `flux-android-VERSION.apk` when the phone reports no ABI or the release has no APK for it.
 Keep the names, `SHA256SUMS`, and `SHA256SUMS.sig` when you change the release workflow.
 
 For a manual rebuild of an existing tag, run the workflow from `master`:

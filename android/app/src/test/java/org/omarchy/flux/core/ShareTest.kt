@@ -53,6 +53,10 @@ class ShareTest {
     @Test
     fun onlyAFluxUpdateNameGetsTheFullCheck() {
         assertEquals("1.2.0", ApkCheck.updateVersion("flux-android-1.2.0.apk", 30L shl 20))
+        assertEquals("1.2.0", ApkCheck.updateVersion("flux-android-1.2.0-arm64-v8a.apk", 30L shl 20))
+        assertEquals("1.2.0", ApkCheck.updateVersion("flux-android-1.2.0-armeabi-v7a.apk", 30L shl 20))
+        assertEquals("1.2.0", ApkCheck.updateVersion("flux-android-1.2.0-x86_64.apk", 30L shl 20))
+        assertEquals("1.2.0", ApkCheck.updateVersion("flux-android-1.2.0-x86.apk", 30L shl 20))
         assertNull("another app", ApkCheck.updateVersion("app-release.apk", 30L shl 20))
         assertNull("an empty file", ApkCheck.updateVersion("flux-android-1.2.0.apk", 0))
         assertNull("a file above 200 MB", ApkCheck.updateVersion("flux-android-1.2.0.apk", (200L shl 20) + 1))

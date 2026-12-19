@@ -69,8 +69,9 @@ jobs:
       tag: ${{ needs.version.outputs.tag }}
       ios: false
 
-  # The release APK without a signature. This job has no secrets, so the
-  # Gradle build, its plugins, and the actions never see the release key.
+  # The release APKs without a signature: 1 for each ABI and 1 universal
+  # APK. This job has no secrets, so the Gradle build, its plugins, and the
+  # actions never see the release key.
   apk:
     needs: version
     runs-on: ubuntu-latest
@@ -97,24 +98,32 @@ jobs:
       - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
         with:
           cache-disabled: true
-      - name: Build the release APK without a signature
+      - name: Build the release APKs without a signature
         env:
           FLUX_VERSION: ${{ needs.version.outputs.name }}
           FLUX_VERSION_CODE: ${{ needs.version.outputs.code }}
         run: ./gradlew :app:assembleRelease --no-daemon --stacktrace
-      - name: Stage the APK
+      # The build must give the universal APK and the 4 ABI APKs. The list
+      # unsigned.sha256 has the digest of each APK. Its own digest is the
+      # output of the job, so that the sign job trusts only that value.
+      - name: Stage the APKs
         id: apk
         run: |
           mkdir -p unsigned
-          cp app/build/outputs/apk/release/app-release-unsigned.apk unsigned/
-          echo "sha256=$(sha256sum unsigned/app-release-unsigned.apk | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
+          out=app/build/outputs/apk/release
+          for abi in universal arm64-v8a armeabi-v7a x86 x86_64; do
+            cp "$out/app-$abi-release-unsigned.apk" unsigned/
+          done
+          (cd unsigned && sha256sum -- *.apk > unsigned.sha256)
+          cat unsigned/unsigned.sha256
+          echo "sha256=$(sha256sum unsigned/unsigned.sha256 | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: android-unsigned
           path: android/unsigned/
           if-no-files-found: error
 
-  # Signs the APK with the release key. The job runs no Gradle and no
+  # Signs the APKs with the release key. The job runs no Gradle and no
   # third-party action. Only zipalign and apksigner from the Android SDK of
   # the runner see the key.
   apk-sign:
@@ -134,7 +143,7 @@ jobs:
         with:
           name: android-unsigned
           path: unsigned
-      - name: Sign the APK
+      - name: Sign the APKs
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
@@ -149,8 +158,14 @@ jobs:
               exit 1
             fi
           done
-          # Sign only the APK that the apk job built.
-          echo "$UNSIGNED_SHA256  unsigned/app-release-unsigned.apk" | sha256sum --check --strict -
+          # Sign only the APKs that the apk job built. The digest of the list
+          # comes from the apk job, and the list has the digest of each APK.
+          echo "$UNSIGNED_SHA256  unsigned/unsigned.sha256" | sha256sum --check --strict -
+          (cd unsigned && sha256sum --check --strict unsigned.sha256)
+          if [[ $(wc -l < unsigned/unsigned.sha256) -ne 5 ]]; then
+            echo "::error::The list of unsigned APKs must have 5 files."
+            exit 1
+          fi
           tools="$ANDROID_HOME/build-tools/$BUILD_TOOLS"
           if [[ ! -x "$tools/apksigner" ]]; then
             "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "build-tools;$BUILD_TOOLS" > /dev/null
@@ -158,24 +173,41 @@ jobs:
           keystore="$RUNNER_TEMP/flux-release.jks"
           trap 'rm -f "$keystore"' EXIT
           (umask 077 && printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$keystore")
-          "$tools/zipalign" -f -P 16 4 unsigned/app-release-unsigned.apk "$RUNNER_TEMP/aligned.apk"
           mkdir -p release
-          "$tools/apksigner" sign --ks "$keystore" --ks-pass env:KEYSTORE_PASSWORD \
-            --ks-key-alias "$KEY_ALIAS" --key-pass env:KEY_PASSWORD \
-            --v2-signing-enabled true --v3-signing-enabled true --v4-signing-enabled false \
-            --out "release/flux-android-$VERSION.apk" "$RUNNER_TEMP/aligned.apk"
+          # The universal APK keeps the name flux-android-VERSION.apk, so that
+          # earlier flux-cli, the website, and the AUR links still find it.
+          for abi in universal arm64-v8a armeabi-v7a x86 x86_64; do
+            name="flux-android-$VERSION-$abi.apk"
+            [[ $abi == universal ]] && name="flux-android-$VERSION.apk"
+            "$tools/zipalign" -f -P 16 4 "unsigned/app-$abi-release-unsigned.apk" "$RUNNER_TEMP/aligned.apk"
+            "$tools/apksigner" sign --ks "$keystore" --ks-pass env:KEYSTORE_PASSWORD \
+              --ks-key-alias "$KEY_ALIAS" --key-pass env:KEY_PASSWORD \
+              --v2-signing-enabled true --v3-signing-enabled true --v4-signing-enabled false \
+              --out "release/$name" "$RUNNER_TEMP/aligned.apk"
+            rm -f "$RUNNER_TEMP/aligned.apk"
+          done
       # Phones with 16 KB memory pages need the native libraries of the APK
       # on 16 KB boundaries.
       - name: Verify the alignment, the signature, and the certificate
         env:
           VERSION: ${{ needs.version.outputs.name }}
         run: |
-          "$ANDROID_HOME/build-tools/$BUILD_TOOLS/zipalign" -c -P 16 4 "release/flux-android-$VERSION.apk"
-          "$ANDROID_HOME/build-tools/$BUILD_TOOLS/apksigner" verify --print-certs "release/flux-android-$VERSION.apk" > release/android-certificate.txt
+          tools="$ANDROID_HOME/build-tools/$BUILD_TOOLS"
+          for apk in release/flux-android-*.apk; do
+            "$tools/zipalign" -c -P 16 4 "$apk"
+            "$tools/apksigner" verify --print-certs "$apk" > "$RUNNER_TEMP/certificate.txt"
+            digest=$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' "$RUNNER_TEMP/certificate.txt")
+            if [[ "$digest" != "$CERT_SHA256" ]] || grep -q '^Signer #2' "$RUNNER_TEMP/certificate.txt"; then
+              echo "::error::$apk has the certificate ${digest:-none}, not the Flux release certificate $CERT_SHA256."
+              exit 1
+            fi
+          done
+          # The certificate file comes from the universal APK.
+          "$tools/apksigner" verify --print-certs "release/flux-android-$VERSION.apk" > release/android-certificate.txt
           cat release/android-certificate.txt
-          digest=$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' release/android-certificate.txt)
-          if [[ "$digest" != "$CERT_SHA256" ]] || grep -q '^Signer #2' release/android-certificate.txt; then
-            echo "::error::The APK has the certificate ${digest:-none}, not the Flux release certificate $CERT_SHA256."
+          apks=(release/flux-android-*.apk)
+          if [[ ${#apks[@]} -ne 5 ]]; then
+            echo "::error::The release must have 5 Android APKs."
             exit 1
           fi
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

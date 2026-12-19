@@ -74,7 +74,7 @@ From `android/`:
 ```
 
 Without signing variables, the release APK remains unsigned.
-Its path is `app/build/outputs/apk/release/app-release-unsigned.apk`.
+It makes `app/build/outputs/apk/release/app-universal-release-unsigned.apk` and one `app-ABI-release-unsigned.apk` for each of the 4 ABIs.
 The debug APK is `app/build/outputs/apk/debug/app-debug.apk`.
 
 Signed builds need all four variables:
@@ -104,7 +104,7 @@ Disable the Gradle configuration cache for builds that use release secrets:
 | `.github/workflows/release.yml` | Stable version tag or manual rebuild of an existing tag. Publishes the package, signed APK, AUR recipe, certificate details, checksums, and the signature of the checksums. |
 | `.github/workflows/aur.yml` | Reusable call after a successful release. Pushes the tested recipe to AUR. |
 
-`flux-cli update` and `fluxd` find the release assets by name: `omarchy-flux-VERSION-PKGREL-ARCH.pkg.tar.zst`, `flux-android-VERSION.apk`, `SHA256SUMS`, and `SHA256SUMS.sig`.
+`flux-cli update` and `fluxd` find the release assets by name: `omarchy-flux-VERSION-PKGREL-ARCH.pkg.tar.zst`, `flux-android-VERSION.apk`, `flux-android-VERSION-ABI.apk`, `SHA256SUMS`, and `SHA256SUMS.sig`.
 Keep these names when you change `release.yml`.
 Use the upgrade check in `docs/releasing.md` after each release.
 

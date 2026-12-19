@@ -71,6 +71,18 @@ class ProtocolTest {
     }
 
     @Test
+    fun identityCarriesTheAbis() {
+        val id = Identity.self("0123456789abcdef0123456789abcdef", "Pixel", 1717).copy(abis = listOf("arm64-v8a", "armeabi-v7a"))
+        val packet = id.toPacket(withPort = true)
+        assertTrue(packet.serialize().length < MAX_IDENTITY_LINE)
+        assertEquals(listOf("arm64-v8a", "armeabi-v7a"), Identity.from(Packet.parse(packet.serialize())!!)!!.abis)
+        // An empty list is not in the packet, and an earlier Flux has none.
+        val none = id.copy(abis = emptyList()).toPacket()
+        assertNull(Packet.parse(none.serialize())!!.array("abis"))
+        assertEquals(emptyList<String>(), Identity.from(Packet.parse(none.serialize())!!)!!.abis)
+    }
+
+    @Test
     fun identityWithoutApp() {
         // An earlier Flux sends no app fields.
         val old = Identity("fedcba9876543210fedcba9876543210", "pc", "laptop", 8, emptyList(), emptyList())

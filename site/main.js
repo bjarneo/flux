@@ -179,7 +179,7 @@ fetch('https://api.github.com/repos/bjarneo/flux/releases/latest', { headers: { 
   .then((r) => (r.ok ? r.json() : Promise.reject(r.status)))
   .then((rel) => {
     const asset = (re) => rel.assets?.find((a) => re.test(a.name))?.browser_download_url
-    const links = { android: asset(/^flux-android-.*\.apk$/), mac: asset(/^flux-macos-.*\.zip$/) }
+    const links = { android: asset(/^flux-android-\d[\d.]*\.apk$/), mac: asset(/^flux-macos-.*\.zip$/) }
     for (const [key, url] of Object.entries(links)) {
       if (url) document.querySelectorAll(`[data-asset="${key}"]`).forEach((a) => { a.href = url })
     }

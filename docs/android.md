@@ -43,6 +43,12 @@ If the state is `unauthorized`, accept the **Allow USB debugging** prompt on the
 ## Install a release APK
 
 Download `flux-android-VERSION.apk`, `SHA256SUMS`, and `SHA256SUMS.sig` from the same GitHub release.
+This universal APK runs on every supported phone.
+Each release also has a smaller APK for each ABI: `flux-android-VERSION-arm64-v8a.apk`, `flux-android-VERSION-armeabi-v7a.apk`, `flux-android-VERSION-x86.apk`, and `flux-android-VERSION-x86_64.apk`.
+Most phones need `arm64-v8a`.
+To find the ABI of a phone, run `adb shell getprop ro.product.cpu.abi`.
+All five APKs have the same version code and the same signing key.
+An update installs over any of them.
 When the release has a signature, check `SHA256SUMS.sig` first, as [check a release](install.md#check-a-release) shows.
 Then verify the downloaded files:
 
@@ -91,10 +97,12 @@ From the terminal, step 1 is:
 flux-cli --device "Pixel 8" update --phone
 ```
 
-The computer downloads the APK of the latest release before it sends the file.
+The phone reports its ABIs to the computer.
+The computer downloads the APK for the first ABI that the release has, or the universal APK when the release has none.
+It downloads the APK before it sends the file.
 It checks `SHA256SUMS.sig` with the public release key when the build of `fluxd` has one, then it checks the APK against `SHA256SUMS`.
 The phone checks the received APK before it offers the installer.
-The installer shows only for a file `flux-android-VERSION.apk` with a newer Flux in it.
+The installer shows only for a file `flux-android-VERSION.apk` or `flux-android-VERSION-ABI.apk` with a newer Flux in it.
 The signing key must also be the key of the installed Flux.
 The phone saves each other app in **Downloads**, and its notification does not install it.
 The Android installer also accepts the update only with the same signing key.
@@ -349,7 +357,9 @@ To run the JVM tests for packets, identity, certificates, and the verification k
 ```
 
 The release task also checks the R8-optimized build.
-Without signing variables, it produces `app/build/outputs/apk/release/app-release-unsigned.apk`.
+A release build makes 5 APKs in `app/build/outputs/apk/release/`: `app-universal-release-unsigned.apk` and one `app-ABI-release-unsigned.apk` for each of `arm64-v8a`, `armeabi-v7a`, `x86`, and `x86_64`.
+A debug build makes one APK with all 4 ABIs.
+A run that has a debug task and a release task also makes one APK for each. To force the split, add `-PfluxAbiSplits=true`.
 
 To test the app against a desktop peer without a firewall rule, run the test peer. It connects through `adb forward`, pairs, and sends sample battery, command, and media packets. Open Flux on the phone first, because the phone takes a new computer only while the app is on screen:
 

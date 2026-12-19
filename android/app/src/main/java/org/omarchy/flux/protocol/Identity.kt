@@ -1,5 +1,6 @@
 package org.omarchy.flux.protocol
 
+import android.os.Build
 import org.omarchy.flux.BuildConfig
 
 /** The largest identity line that Flux sends or reads. */
@@ -163,6 +164,11 @@ data class Identity(
      */
     val app: String = "",
     val appVersion: String = "",
+    /**
+     * The native code types of this phone, the best first. fluxd uses them
+     * to send the APK that fits the phone. An earlier Flux sends none.
+     */
+    val abis: List<String> = emptyList(),
 ) {
     /**
      * Returns the identity packet. Only the UDP broadcast carries [tcpPort].
@@ -181,6 +187,7 @@ data class Identity(
         if (withPort && tcpPort > 0) fields += "tcpPort" to tcpPort
         if (app.isNotEmpty()) fields += "app" to app
         if (appVersion.isNotEmpty()) fields += "appVersion" to appVersion
+        if (abis.isNotEmpty()) fields += "abis" to abis
         if (target != null) {
             fields += "targetDeviceId" to target.deviceId
             fields += "targetProtocolVersion" to target.protocolVersion
@@ -205,6 +212,7 @@ data class Identity(
                 tcpPort = p.int("tcpPort") ?: 0,
                 app = p.string("app") ?: "",
                 appVersion = p.string("appVersion") ?: "",
+                abis = p.strings("abis"),
             )
         }
 
@@ -219,6 +227,7 @@ data class Identity(
             tcpPort,
             app = if (BuildConfig.DEBUG) "android-debug" else "android",
             appVersion = BuildConfig.VERSION_NAME,
+            abis = (Build.SUPPORTED_ABIS ?: emptyArray()).toList(),
         )
     }
 }

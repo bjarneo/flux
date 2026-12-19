@@ -24,6 +24,9 @@ private const val MAX_UPDATE_BYTES = 200L shl 20
 /** The start of the file name of a Flux update: flux-android-VERSION.apk. */
 private const val UPDATE_PREFIX = "flux-android-"
 
+/** The ABI names that end the file name of a split update: flux-android-VERSION-ABI.apk. */
+private val ABI_SUFFIXES = listOf("arm64-v8a", "armeabi-v7a", "x86_64", "x86")
+
 /** How old a temporary file in the cache must be before Flux deletes it at start, in milliseconds. */
 private const val STALE_CACHE_MS = 24 * 60 * 60_000L
 
@@ -70,14 +73,15 @@ object ApkCheck {
     fun isApk(name: String, mime: String?): Boolean = mime == APK_MIME || name.lowercase().endsWith(".apk")
 
     /**
-     * Returns the version in the name of a Flux update, flux-android-VERSION.apk,
-     * or null for another name. An empty file and a file above
+     * Returns the version in the name of a Flux update, flux-android-VERSION.apk
+     * or flux-android-VERSION-ABI.apk, or null for another name. An empty file and a file above
      * [MAX_UPDATE_BYTES] give null too. Only a file with a version gets the
      * full check of [isUpdate].
      */
     fun updateVersion(name: String, size: Long): String? {
         if (!name.startsWith(UPDATE_PREFIX) || size !in 1..MAX_UPDATE_BYTES) return null
-        return name.removePrefix(UPDATE_PREFIX).removeSuffix(".apk")
+        val version = name.removePrefix(UPDATE_PREFIX).removeSuffix(".apk")
+        return ABI_SUFFIXES.fold(version) { v, abi -> v.removeSuffix("-$abi") }
     }
 
     /**

@@ -131,6 +131,7 @@ Each device in `devices` has these fields:
 | `plugins` | The features that the device offers. `streamrequest` means that the device can start its camera and its microphone when this computer asks. `speaker` means that the device can also play the audio of this computer when this computer asks. |
 | `app` | The Flux program of the device: `android`, `android-debug`, `ios`, `macos`, or `fluxd`. An earlier app sends none. |
 | `appVersion` | The version of that program, such as `0.7.0`. |
+| `abis` | The ABIs of an Android app, the best first, such as `arm64-v8a`. An earlier app sends none. |
 | `appUpdate` | The version of a newer Android app in the latest release, or an empty string. |
 
 A device that is not paired shows only while it has a link.
@@ -155,6 +156,7 @@ A device that is not paired shows only while it has a link.
 `share.files` takes `paths`, a list of absolute file paths. A relative path returns the error code `bad_params`.
 `update.install` opens a terminal that runs `flux-cli update`.
 `update.sendApp` with a `device` downloads the Android app of the latest release, checks it, and sends it to that phone.
+It sends the APK for the first ABI that the phone reports and the release has, or `flux-android-VERSION.apk`.
 It first checks `SHA256SUMS.sig` with the public release key when the build of `fluxd` has one.
 Then it checks the APK against `SHA256SUMS`.
 When the build has a key and the release has no `SHA256SUMS.sig`, the phone gets no offer.

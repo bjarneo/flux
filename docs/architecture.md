@@ -110,6 +110,8 @@ A daemon that runs with `-tcp-port` on another port accepts any port from discov
 
 The identity packet names the Flux program and its version in `app` and `appVersion`.
 fluxd uses them to offer a new Android app. An earlier app sends neither field.
+The Android app also sends `abis`, the list of its native code types, the best first.
+fluxd uses it to send the APK that fits the phone.
 
 ## Desktop host contract
 

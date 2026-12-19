@@ -46,7 +46,22 @@ type releaseInfo struct {
 	APKName string `json:"apkName,omitempty"`
 	APKSize int64  `json:"apkSize,omitempty"`
 	Sig     string `json:"sig,omitempty"`
+
+	// ABIAPKs maps an ABI name to the APK of that ABI in the release. A
+	// release from before the split build has none, and a cache from an
+	// earlier fluxd does not have them.
+	ABIAPKs map[string]releaseAPK `json:"abiApks,omitempty"`
 }
+
+// releaseAPK is the address, the name, and the size of 1 APK.
+type releaseAPK struct {
+	URL  string `json:"url"`
+	Name string `json:"name"`
+	Size int64  `json:"size"`
+}
+
+// androidABIs are the ABIs that the release has an APK for.
+var androidABIs = []string{"arm64-v8a", "armeabi-v7a", "x86", "x86_64"}
 
 func releasePath() string { return filepath.Join(cacheDir(), "release.json") }
 
@@ -167,6 +182,14 @@ func (d *Daemon) checkRelease(ctx context.Context) error {
 	if apk, ok := r.Find(func(n string) bool { return n == apkName(info.Version) }); ok {
 		info.APK, info.APKName, info.APKSize = apk.URL, apk.Name, apk.Size
 	}
+	for _, abi := range androidABIs {
+		if a, ok := r.Find(func(n string) bool { return n == abiAPKName(info.Version, abi) }); ok {
+			if info.ABIAPKs == nil {
+				info.ABIAPKs = map[string]releaseAPK{}
+			}
+			info.ABIAPKs[abi] = releaseAPK{URL: a.URL, Name: a.Name, Size: a.Size}
+		}
+	}
 	if sums, ok := r.Find(func(n string) bool { return n == "SHA256SUMS" }); ok {
 		info.Sums = sums.URL
 	}
@@ -204,6 +227,27 @@ func (d *Daemon) updateViewLocked() map[string]any {
 
 // apkName is the name of the APK of the release version.
 func apkName(version string) string { return "flux-android-" + version + ".apk" }
+
+// abiAPKName is the name of the APK of 1 ABI of the release version.
+func abiAPKName(version, abi string) string {
+	return "flux-android-" + version + "-" + abi + ".apk"
+}
+
+// chooseAPK returns the APK to send to a phone that runs abis, the best
+// first. It returns the APK of the first ABI that the release has. When the
+// phone reports no ABI that the release has, it returns the universal APK.
+func chooseAPK(r releaseInfo, abis []string) release.Asset {
+	for _, abi := range abis {
+		if a, ok := r.ABIAPKs[abi]; ok && a.URL != "" && a.Name == abiAPKName(r.Version, abi) {
+			return release.Asset{Name: a.Name, URL: a.URL, Size: a.Size}
+		}
+	}
+	apk := release.Asset{Name: r.APKName, URL: r.APK, Size: r.APKSize}
+	if apk.Name == "" {
+		apk.Name = apkName(r.Version)
+	}
+	return apk
+}
 
 // appUpdateLocked returns the version of the Android app in the latest
 // release when it is newer than the app on dev, else "". An earlier app
@@ -263,10 +307,10 @@ func (d *Daemon) sendApp(dev *Device, r releaseInfo, version, name string) {
 	if !release.Signed() {
 		d.logf("app update: this fluxd has no release key, so it checks the APK only against SHA256SUMS")
 	}
-	apk := release.Asset{Name: r.APKName, URL: r.APK, Size: r.APKSize}
-	if apk.Name == "" {
-		apk.Name = apkName(r.Version)
-	}
+	d.mu.Lock()
+	abis := dev.ABIs
+	d.mu.Unlock()
+	apk := chooseAPK(r, abis)
 	dir := filepath.Join(cacheDir(), "update")
 	path, _, err := release.Fetch(d.ctx, apk, r.Sums, r.Sig, dir, d.opts.Version)
 	if err != nil {

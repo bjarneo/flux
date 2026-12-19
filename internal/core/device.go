@@ -31,6 +31,9 @@ type Device struct {
 	// App and AppVersion come from the identity of the device.
 	App        string
 	AppVersion string
+	// ABIs are the native code types of an Android device, the best first.
+	// An earlier app sends none.
+	ABIs []string
 
 	// Addresses are the extra host names and IP addresses of a paired
 	// device. They come from the trust store.
@@ -149,6 +152,17 @@ func (dev *Device) applyTrust(t config.TrustedDevice) error {
 	return nil
 }
 
+// cleanABIs returns at most 8 ABI names of at most 16 characters.
+func cleanABIs(in []string) []string {
+	var out []string
+	for _, a := range in {
+		if a = proto.CleanText(a, 16); a != "" && len(out) < 8 {
+			out = append(out, a)
+		}
+	}
+	return out
+}
+
 // maxAppText is the longest app name and app version that fluxd keeps.
 const maxAppText = 32
 
@@ -159,6 +173,7 @@ func (dev *Device) setIdentity(id proto.Identity) {
 	dev.Incoming = id.IncomingCapabilities
 	dev.Outgoing = id.OutgoingCapabilities
 	dev.App, dev.AppVersion = proto.CleanText(id.App, maxAppText), proto.CleanText(id.AppVersion, maxAppText)
+	dev.ABIs = cleanABIs(id.ABIs)
 	dev.oldApp = false
 	// A device that stops sharing a feature keeps no old data of it.
 	if !dev.supports(proto.TypeNotification) {

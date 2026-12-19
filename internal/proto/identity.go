@@ -168,6 +168,10 @@ type Identity struct {
 	// neither.
 	App        string `json:"app,omitempty"`
 	AppVersion string `json:"appVersion,omitempty"`
+	// ABIs lists the native code types that the device runs, the best
+	// first, such as "arm64-v8a". Only the Android app sends it. fluxd uses
+	// it to choose the APK that it sends to the phone.
+	ABIs []string `json:"abis,omitempty"`
 	// TargetDeviceID and TargetProtocolVersion go only in the plain-text
 	// identity that the connecting side writes before TLS. The receiver
 	// closes the socket when they do not match its own identity.

@@ -12,6 +12,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -239,8 +240,76 @@ func TestReleaseAssets(t *testing.T) {
 	}
 	want := releaseInfo{Version: "0.8.0", Page: "https://example.com/v0.8.0", APK: "https://example.com/apk", Sums: "https://example.com/sums",
 		CheckedAt: d.release.CheckedAt, APKName: "flux-android-0.8.0.apk", APKSize: 8, Sig: "https://example.com/sig"}
-	if d.release != want {
+	if !reflect.DeepEqual(d.release, want) {
 		t.Fatalf("release %+v, want %+v", d.release, want)
+	}
+}
+
+// TestReleaseAssetsABI checks that fluxd keeps the APK of each ABI of the
+// release version and no APK of another version or another ABI name.
+func TestReleaseAssetsABI(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Write([]byte(`{"tag_name":"v0.8.0","html_url":"https://example.com/v0.8.0","assets":[
+			{"name":"flux-android-0.8.0.apk","browser_download_url":"https://example.com/apk","size":8},
+			{"name":"flux-android-0.8.0-arm64-v8a.apk","browser_download_url":"https://example.com/arm64","size":4},
+			{"name":"flux-android-0.8.0-x86_64.apk","browser_download_url":"https://example.com/x64","size":5},
+			{"name":"flux-android-0.8.0-mips.apk","browser_download_url":"https://example.com/mips","size":5},
+			{"name":"flux-android-0.7.0-x86.apk","browser_download_url":"https://example.com/old","size":5}]}`))
+	}))
+	defer srv.Close()
+	d := releaseDaemon(t, srv.URL)
+	if err := d.checkRelease(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]releaseAPK{
+		"arm64-v8a": {URL: "https://example.com/arm64", Name: "flux-android-0.8.0-arm64-v8a.apk", Size: 4},
+		"x86_64":    {URL: "https://example.com/x64", Name: "flux-android-0.8.0-x86_64.apk", Size: 5},
+	}
+	if !reflect.DeepEqual(d.release.ABIAPKs, want) {
+		t.Fatalf("ABI APKs %+v, want %+v", d.release.ABIAPKs, want)
+	}
+}
+
+// TestChooseAPK checks which APK a phone gets.
+func TestChooseAPK(t *testing.T) {
+	full := releaseInfo{Version: "0.8.0", APK: "https://example.com/apk", APKName: "flux-android-0.8.0.apk", APKSize: 8,
+		ABIAPKs: map[string]releaseAPK{
+			"arm64-v8a":   {URL: "https://example.com/arm64", Name: "flux-android-0.8.0-arm64-v8a.apk", Size: 4},
+			"armeabi-v7a": {URL: "https://example.com/arm32", Name: "flux-android-0.8.0-armeabi-v7a.apk", Size: 3},
+		}}
+	old := releaseInfo{Version: "0.8.0", APK: "https://example.com/apk", APKName: "flux-android-0.8.0.apk", APKSize: 8}
+	bad := releaseInfo{Version: "0.8.0", APK: "https://example.com/apk",
+		ABIAPKs: map[string]releaseAPK{"arm64-v8a": {URL: "https://example.com/x", Name: "evil.apk"}}}
+	cases := []struct {
+		name string
+		r    releaseInfo
+		abis []string
+		want string
+	}{
+		{"matching ABI", full, []string{"arm64-v8a", "armeabi-v7a"}, "flux-android-0.8.0-arm64-v8a.apk"},
+		{"best ABI first", full, []string{"armeabi-v7a", "arm64-v8a"}, "flux-android-0.8.0-armeabi-v7a.apk"},
+		{"second ABI", full, []string{"x86", "armeabi-v7a"}, "flux-android-0.8.0-armeabi-v7a.apk"},
+		{"unknown ABI", full, []string{"riscv64"}, "flux-android-0.8.0.apk"},
+		{"no ABI reported", full, nil, "flux-android-0.8.0.apk"},
+		{"missing asset", full, []string{"x86_64"}, "flux-android-0.8.0.apk"},
+		{"old release", old, []string{"arm64-v8a"}, "flux-android-0.8.0.apk"},
+		{"cache without a name", bad, []string{"arm64-v8a"}, "flux-android-0.8.0.apk"},
+	}
+	for _, c := range cases {
+		if got := chooseAPK(c.r, c.abis); got.Name != c.want {
+			t.Errorf("%s: %s, want %s", c.name, got.Name, c.want)
+		}
+	}
+	if got := chooseAPK(full, []string{"arm64-v8a"}); got.URL != "https://example.com/arm64" || got.Size != 4 {
+		t.Errorf("address and size: %+v", got)
+	}
+}
+
+// TestCleanABIs checks the limits on the ABI list of a device.
+func TestCleanABIs(t *testing.T) {
+	got := cleanABIs([]string{"arm64-v8a", " ", "x86\n", "a-very-long-abi-name-that-is-cut", "1", "2", "3", "4", "5", "6"})
+	if len(got) != 8 || got[0] != "arm64-v8a" || got[1] != "x86" || len(got[2]) != 16 {
+		t.Errorf("cleanABIs: %q", got)
 	}
 }
 
