@@ -1,7 +1,6 @@
 package core
 
 import (
-	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -19,39 +18,48 @@ const maxCaller = 256
 // *desktop.Media implements it. Tests use a fake.
 type callMedia interface {
 	Players() []desktop.Player
-	Action(name, action string) error
+	ActionOnBus(bus, action string) error
 }
 
-// callPause remembers the desktop players that fluxd paused for a call.
+// A player can inherit another player's short name when it closes.
+// A browser can also switch tracks on the same bus during the call.
+type callTrack struct {
+	bus, trackID, title string
+}
+
+// callPause remembers only the tracks that fluxd paused at the start of
+// the call. An empty map records that fluxd paused nothing.
 type callPause struct {
-	paused []string
+	paused map[callTrack]bool
 }
 
-// pause pauses every player that plays and remembers it. A player that
-// fluxd already paused for this call stays in the list once.
 func (c *callPause) pause(m callMedia) {
+	if c.paused != nil {
+		// A second ring or the answer belongs to the same call.
+		return
+	}
+	c.paused = make(map[callTrack]bool)
 	for _, pl := range m.Players() {
-		if !pl.Playing || slices.Contains(c.paused, pl.Name) {
+		// Beam's TV remote assumes playback until it sends a key. It
+		// cannot see a pause on the TV itself. Cast tracks report state.
+		if pl.Bus == "org.mpris.MediaPlayer2.beam_tv" && pl.TrackID == "/org/beam_tv/tv" {
 			continue
 		}
-		if m.Action(pl.Name, "Pause") == nil {
-			c.paused = append(c.paused, pl.Name)
+		if pl.Playing && m.ActionOnBus(pl.Bus, "Pause") == nil {
+			c.paused[callTrack{pl.Bus, pl.TrackID, pl.Title}] = true
 		}
 	}
 }
 
-// resume plays the players that pause paused. A player that plays again,
-// or that closed, stays as it is. The list is empty after the call.
 func (c *callPause) resume(m callMedia) {
-	names := c.paused
+	paused := c.paused
 	c.paused = nil
-	playing := map[string]bool{}
-	for _, pl := range m.Players() {
-		playing[pl.Name] = pl.Playing
+	if len(paused) == 0 {
+		return
 	}
-	for _, name := range names {
-		if on, open := playing[name]; open && !on {
-			_ = m.Action(name, "Play")
+	for _, pl := range m.Players() {
+		if pl.Paused && paused[callTrack{pl.Bus, pl.TrackID, pl.Title}] {
+			_ = m.ActionOnBus(pl.Bus, "Play")
 		}
 	}
 }
@@ -91,9 +99,9 @@ func (b callBody) caller() string {
 	return "Unknown caller"
 }
 
-// handleTelephony follows the calls on a phone. While the phone rings or
-// has a call, fluxd pauses the desktop players that play. When the call
-// ends, it plays only those players again. A missed call gives a desktop
+// handleTelephony follows the calls on a phone. When the call starts,
+// fluxd pauses the desktop players that play. When the call ends,
+// it resumes only those tracks. A missed call gives a desktop
 // notification.
 func (d *Daemon) handleTelephony(dev *Device, p *proto.Packet) {
 	var b callBody

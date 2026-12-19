@@ -47,7 +47,8 @@ type Player struct {
 	// Identity is the name that the player gives itself, if any.
 	Identity                     string
 	Title, Artist, Album, ArtURL string
-	Playing                      bool
+	TrackID                      string
+	Playing, Paused              bool
 	// Position and Length are in milliseconds.
 	Position, Length int64
 	// Volume is 0 to 100.
@@ -347,7 +348,8 @@ func (m *Media) Player(name string) (Player, bool) {
 		return Player{}, false
 	}
 	p := Player{Name: name, Bus: bus, Identity: m.identity(obj)}
-	p.Playing = str(props["PlaybackStatus"]) == "Playing"
+	status := str(props["PlaybackStatus"])
+	p.Playing, p.Paused = status == "Playing", status == "Paused"
 	p.Position = toInt64(props["Position"]) / 1000
 	if v, ok := props["Volume"]; ok {
 		if f, ok := v.Value().(float64); ok {
@@ -362,6 +364,7 @@ func (m *Media) Player(name string) (Player, bool) {
 	p.CanSeek = boolean(props["CanSeek"])
 	if v, ok := props["Metadata"]; ok {
 		meta, _ := v.Value().(map[string]dbus.Variant)
+		p.TrackID = string(trackID(meta))
 		p.Title = str(meta["xesam:title"])
 		p.Album = str(meta["xesam:album"])
 		p.ArtURL = str(meta["mpris:artUrl"])
@@ -380,14 +383,34 @@ var validActions = map[string]bool{"PlayPause": true, "Play": true, "Pause": tru
 // Action calls a player method. The action is PlayPause, Play, Pause,
 // Next, Previous, or Stop.
 func (m *Media) Action(name, action string) error {
+	bus, ok := m.bus(name)
+	if !ok {
+		return fmt.Errorf("no media player %q", name)
+	}
+	return m.ActionOnBus(bus, action)
+}
+
+// ActionOnBus targets the player returned by Players even if the short
+// names have changed since then.
+func (m *Media) ActionOnBus(bus, action string) error {
 	if !validActions[action] {
 		return fmt.Errorf("unknown media action %q", action)
 	}
-	obj, err := m.object(name)
-	if err != nil {
-		return err
+	if m.isStuck(bus) {
+		return fmt.Errorf("the media player %q does not answer", bus)
 	}
+	obj := m.conn.Object(bus, mprisPath)
 	return busCall(obj, mprisPlayerIface+"."+action).Err
+}
+
+func trackID(meta map[string]dbus.Variant) dbus.ObjectPath {
+	switch id := meta["mpris:trackid"].Value().(type) {
+	case dbus.ObjectPath:
+		return id
+	case string:
+		return dbus.ObjectPath(id)
+	}
+	return ""
 }
 
 // SetPosition moves the position of the current track to ms milliseconds.
@@ -401,13 +424,7 @@ func (m *Media) SetPosition(name string, ms int64) error {
 		return err
 	}
 	meta, _ := v.Value().(map[string]dbus.Variant)
-	var track dbus.ObjectPath
-	switch id := meta["mpris:trackid"].Value().(type) {
-	case dbus.ObjectPath:
-		track = id
-	case string:
-		track = dbus.ObjectPath(id)
-	}
+	track := trackID(meta)
 	if !track.IsValid() {
 		return errors.New("player has no track ID")
 	}
