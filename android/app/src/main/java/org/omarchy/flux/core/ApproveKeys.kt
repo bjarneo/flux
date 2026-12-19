@@ -47,24 +47,27 @@ object ApproveKeys {
     }
 
     /** A new key of an enrollment that did not end yet. [spki] is its public key in DER. */
-    class Pending(val computerId: String, val alias: String, val spki: ByteArray)
+    class Pending(val computerId: String, val alias: String, val spki: ByteArray, val strongBox: Boolean = false)
 
     /**
      * Makes a new key for [computerId] next to the current key. The current
      * key stays until [commit], so a cancelled or failed enrollment keeps
      * the approvals working. The phone must have a strong biometric set up.
+     * With [strongBox] true, the key goes to StrongBox when the phone has it.
+     * Some phones cannot sign with a StrongBox key after a biometric check,
+     * so a caller can ask for a key in the secure hardware of the main chip.
      */
-    fun create(computerId: String): Pending {
+    fun create(computerId: String, strongBox: Boolean = true): Pending {
         val ks = store()
         val now = current(ks, computerId)
         val alias = aliases(computerId).first { it != now }
         runCatching { ks.deleteEntry(alias) }
-        val spki = try {
-            generate(alias, strongBox = true)
+        if (!strongBox) return Pending(computerId, alias, generate(alias, strongBox = false))
+        return try {
+            Pending(computerId, alias, generate(alias, strongBox = true), strongBox = true)
         } catch (e: StrongBoxUnavailableException) {
-            generate(alias, strongBox = false)
+            Pending(computerId, alias, generate(alias, strongBox = false))
         }
-        return Pending(computerId, alias, spki)
     }
 
     /** Makes the key of [p] the current key and deletes the old key. Call it after the computer got the new key. */
@@ -101,6 +104,15 @@ object ApproveKeys {
         val gen = KeyPairGenerator.getInstance(KeyProperties.KEY_ALGORITHM_EC, STORE)
         gen.initialize(spec)
         return gen.generateKeyPair().public.encoded
+    }
+
+    /**
+     * True when [e] says that the key did not get a valid biometric check:
+     * Keystore code -26, KEY_USER_NOT_AUTHENTICATED.
+     */
+    fun isNotAuthenticated(e: Throwable): Boolean = generateSequence(e) { it.cause }.any {
+        val m = it.message.orEmpty()
+        m.contains("Keystore code: -26") || m.contains("Key user not authenticated", ignoreCase = true)
     }
 
     /**

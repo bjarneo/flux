@@ -106,8 +106,19 @@ class ApproveActivity : FragmentActivity() {
                     done(s)
                 } catch (e: Exception) {
                     Log.w(TAG, "signing failed", e)
+                    val retry = pending?.strongBox == true && ApproveKeys.isNotAuthenticated(e)
                     discardPending()
-                    fail(r, ApproveMessage.failure("The phone could not sign the request", e))
+                    if (retry) {
+                        // This phone does not accept the fingerprint check for a StrongBox key. Use a key in the main secure hardware.
+                        start(r, strongBox = false)
+                        return
+                    }
+                    val what = if (ApproveKeys.isNotAuthenticated(e)) {
+                        "The phone did not accept the fingerprint check for the approval key"
+                    } else {
+                        "The phone could not sign the request"
+                    }
+                    fail(r, ApproveMessage.failure(what, e))
                 }
             }
 
@@ -313,7 +324,7 @@ class ApproveActivity : FragmentActivity() {
         phase.value = Phase.Failed(message)
     }
 
-    private fun start(r: ApproveRequest) {
+    private fun start(r: ApproveRequest, strongBox: Boolean = true) {
         if (touchObscured) {
             FluxCore.toast("Another app draws over Flux. Close that app, then approve.")
             return
@@ -327,7 +338,7 @@ class ApproveActivity : FragmentActivity() {
         val key: ApproveKeys.Pending?
         val signature: Signature
         try {
-            key = if (r.kind == ApproveRequest.Kind.Enroll) ApproveKeys.create(r.computerId).also { pending = it } else null
+            key = if (r.kind == ApproveRequest.Kind.Enroll) ApproveKeys.create(r.computerId, strongBox).also { pending = it } else null
             signature = if (key != null) ApproveKeys.signer(key) else ApproveKeys.signer(r.computerId)
         } catch (e: KeyPermanentlyInvalidatedException) {
             ApproveKeys.delete(r.computerId)

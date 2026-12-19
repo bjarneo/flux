@@ -110,7 +110,10 @@ Windows Hello also accepts its PIN, see the section Windows.
   10, it is a validity of -1 seconds, which also means each use.
 - A new fingerprint in the phone settings makes the key invalid. The user
   then enrolls again.
-- The phone uses StrongBox when the phone has it.
+- The phone uses StrongBox when the phone has it. Some phones reject the
+  biometric check for a StrongBox key with Keystore code -26. An enrollment
+  then makes the key again in the secure hardware of the main chip and asks
+  for the fingerprint a second time.
 - The phone signs only through `BiometricPrompt` with a `CryptoObject`
   that holds the `Signature` object. The prompt allows only
   `BIOMETRIC_STRONG`, so the PIN of the phone cannot sign.
