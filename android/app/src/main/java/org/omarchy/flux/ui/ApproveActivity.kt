@@ -110,7 +110,13 @@ class ApproveActivity : FragmentActivity() {
                     discardPending()
                     if (retry) {
                         // This phone does not accept the fingerprint check for a StrongBox key. Use a key in the main secure hardware.
-                        start(r, strongBox = false)
+                        // start() cannot open the prompt while another app draws over Flux. The old key is gone, so fail
+                        // the request at once. A new tap on Approve would start a StrongBox key again.
+                        if (touchObscured) {
+                            fail(r, "Another app draws over Flux. Close that app, then enroll again with: sudo flux-cli approve enroll")
+                        } else {
+                            start(r, strongBox = false)
+                        }
                         return
                     }
                     val what = if (ApproveKeys.isNotAuthenticated(e)) {
