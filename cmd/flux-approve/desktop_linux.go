@@ -182,6 +182,14 @@ func desktop(ctx context.Context, conn *dbus.Conn, who subject, tty string) erro
 	return nil
 }
 
+// promptLine names the phone only when a paired key file exists.
+func promptLine(o approve.Options) string {
+	if _, err := approve.ReadKey(o.KeyPath, o.KeyOwner); err != nil {
+		return "Authenticate on the desktop."
+	}
+	return "Authenticate on the desktop or approve on your phone."
+}
+
 func authenticateSudo(ctx context.Context, o approve.Options, parent int) error {
 	if !eligible(o) || os.Geteuid() != 0 {
 		return approve.Run(ctx, o)
@@ -200,7 +208,7 @@ func authenticateSudo(ctx context.Context, o approve.Options, parent int) error 
 	if !localSession(probe, conn, o.UserUID) {
 		return approve.Run(ctx, o)
 	}
-	fmt.Fprintln(o.Out, "Authenticate on the desktop or approve on your phone.")
+	fmt.Fprintln(o.Out, promptLine(o))
 	o.Out = nil
 	return concurrent(ctx,
 		func(c context.Context) error { return approve.Run(c, o) },

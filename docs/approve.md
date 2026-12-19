@@ -456,6 +456,7 @@ helper asked the phone, and before the password prompt.
 | --- | --- | --- |
 | Network | Block or delay the link, so that PAM asks for the password | Read or change the messages, because the link uses TLS with pinned certificates. Make a valid signature. |
 | Code that runs as the user | Stop the approval, so that PAM asks for the password. Send requests to the phone. Start `sudo` and wait for the user to approve it. Enroll its own key during `sudo flux-cli approve enroll`, because it can type the key code into the terminal, see the open risks. | Make a valid signature. Change the key file without an enrollment or a `sudo` that the user starts. Point the helper to another key. Use an old signature again. |
+| Code that runs as the user, with the `desktop` mode on | Start a command through a local user service. That command shares the audit session of the desktop, so the helper treats it as local. The remote actor can then show the polkit prompt on the local screen. | Finish the prompt without the credential of the user. |
 | A person with the locked phone | See a request on the lock screen, and deny it. See the fingerprint prompt open at once when the switch is on. Cancel that prompt. | Approve a request without the fingerprint. The prompt that opens at once needs the same strong fingerprint as a tap. |
 | A person with the unlocked phone | Deny requests. Remove Flux. | Approve a request without the fingerprint |
 | A person at the unlocked Windows computer who knows its Windows Hello PIN | Approve requests | Approve a request without the PIN or a fingerprint or face that Windows Hello knows |
@@ -472,6 +473,12 @@ The default helper runs as root for `sudo`. It reads the key file, the socket,
 64 KiB, and it parses the lines with the Go JSON decoder, so the data from
 the user process cannot corrupt its memory. It does not read any file of
 the user.
+
+The `desktop` mode adds 2 reads. The helper reads `/proc` entries of the
+`sudo` process and its parent. It also connects to the system bus to ask
+logind and polkit. The statement above that it reads no file of the user
+holds for the key and socket paths only. See "Trust and cancellation" for
+the risks of this mode.
 
 For a lock screen, the helper runs as the user. Code that runs as the user
 can already end the lock screen, so the approval protects only against a
@@ -587,6 +594,21 @@ user manager can share its audit session, including commands started
 remotely through an existing local service. These checks establish
 session context, not physical presence. Ambiguous origin keeps the
 existing phone-first path.
+
+The checks prove session context, not physical presence. A remote actor
+can show a prompt on the local screen with a command that a local user
+service starts. The credential is still required.
+
+The desktop path authenticates through the `polkit-1` PAM stack. This
+stack can differ from the `sudo` stack. An extra factor, a `faillock`
+count, or a `pam_u2f` rule of the `sudo` stack may not apply to it.
+Review `/etc/pam.d/polkit-1` before you add the `desktop` argument.
+
+A user with the `desktop` argument and no paired phone gets `sudo` with
+the polkit credential alone. The `sudo` stack does not ask again.
+
+The helper runs `/usr/bin/sudo` by this fixed path. On a system with
+another layout, the helper falls back to phone-only approval.
 
 Desktop approval trusts the system polkit authority, administrator rules
 and authentication agent. A noninteractive check must require a challenge

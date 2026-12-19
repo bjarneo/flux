@@ -2,8 +2,13 @@ package main
 
 import (
 	"context"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/x509"
 	"errors"
 	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -91,5 +96,31 @@ func TestLiveSession(t *testing.T) {
 	defer conn.Close()
 	if !localSession(t.Context(), conn, os.Getuid()) {
 		t.Fatal("session not identified")
+	}
+}
+
+func TestPromptLine(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "user.pub")
+	o := approve.Options{KeyPath: path, KeyOwner: os.Getuid()}
+	if got := promptLine(o); got != "Authenticate on the desktop." {
+		t.Fatalf("without a key file, got %q", got)
+	}
+	k, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	spki, err := x509.MarshalPKIXPublicKey(&k.PublicKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	content, err := approve.EncodeKey(spki, "3f8e2a1c9b7d4e6fa0c5b8d2e1f47a93", "Phone", time.Unix(1790000000, 0))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := approve.WriteKey(path, os.Getuid(), content); err != nil {
+		t.Fatal(err)
+	}
+	if got := promptLine(o); got != "Authenticate on the desktop or approve on your phone." {
+		t.Fatalf("with a key file, got %q", got)
 	}
 }

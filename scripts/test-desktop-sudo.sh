@@ -6,7 +6,7 @@ cd "$(dirname "$0")/.."
 if [[ ${1:-} != --inside ]]; then
   [[ $EUID != 0 && -t 0 ]] || { echo "Run as yourself in a desktop terminal." >&2; exit 1; }
   CGO_ENABLED=0 go build -trimpath -o bin/flux-approve ./cmd/flux-approve
-  echo "Setup only — your installed sudo may ask for iPhone approval first."
+  echo "Setup only. Your installed sudo may ask for iPhone approval first."
   echo "The three simultaneous desktop and phone tests start after setup."
   exec sudo /usr/bin/unshare --mount --propagation private --fork --kill-child /usr/bin/bash "$PWD/scripts/test-desktop-sudo.sh" --inside
 fi
