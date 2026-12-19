@@ -583,8 +583,8 @@ func nonEmpty(list ...string) []string {
 
 // CopyNotification puts the code, or the title and the text, of a phone
 // notification on the local clipboard. It sends nothing to the phone and
-// does not dismiss the notification. The clipboard follows the same rules
-// as any other local copy.
+// does not dismiss the notification. The clipboard watcher skips this
+// write, so the clipboard sync does not send the text to the phone.
 func (d *Daemon) CopyNotification(dev *Device, id string) error {
 	d.mu.Lock()
 	n := findNotification(dev.notifications, id)

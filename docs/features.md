@@ -342,7 +342,7 @@ It puts only the code on the clipboard.
 A digit, a letter, or `-` next to the digits means that they are not a code.
 The Notifications page of the Flux window has a copy key on each notification.
 The copy sends nothing to the phone and does not dismiss the notification.
-The clipboard sync sends the copied text to the phone as it does for any local copy.
+The clipboard sync does not send this copy to the phone, because the clipboard watcher skips the writes of fluxd.
 
 Some notifications stay on the phone:
 
