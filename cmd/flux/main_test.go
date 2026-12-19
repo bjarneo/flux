@@ -327,3 +327,31 @@ func TestClipboardCommandArgs(t *testing.T) {
 		t.Fatal("clipboard limit abc should fail")
 	}
 }
+
+// TestClipboardPauseCommand checks that pause and resume call the IPC
+// methods, and that the usage text names them.
+func TestClipboardPauseCommand(t *testing.T) {
+	h := &recordHandler{}
+	serveRecord(t, h)
+	for _, tc := range []struct{ arg, call string }{
+		{"pause", "clipboard.pause"},
+		{"resume", "clipboard.resume"},
+	} {
+		h.mu.Lock()
+		h.calls = nil
+		h.mu.Unlock()
+		if err := clipboardCommand([]string{tc.arg}); err != nil {
+			t.Fatalf("clipboard %s: %v", tc.arg, err)
+		}
+		h.mu.Lock()
+		calls := append([]string(nil), h.calls...)
+		h.mu.Unlock()
+		if len(calls) != 1 || !strings.HasPrefix(calls[0], tc.call) {
+			t.Errorf("clipboard %s: calls %q, want %s", tc.arg, calls, tc.call)
+		}
+	}
+	err := clipboardCommand([]string{"invalid"})
+	if err == nil || !strings.Contains(err.Error(), "pause|resume") {
+		t.Errorf("usage error %v", err)
+	}
+}

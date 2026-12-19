@@ -49,6 +49,10 @@ func clipboardCommand(args []string) error {
 	case "clear":
 		all := len(args) > 1 && args[1] == "--all"
 		return call("clipboard.clear", map[string]any{"all": all})
+	case "pause":
+		return call("clipboard.pause", nil)
+	case "resume":
+		return call("clipboard.resume", nil)
 	case "delete", "remove":
 		if len(args) < 2 {
 			return fmt.Errorf("give a clipboard entry ID")
@@ -64,7 +68,7 @@ func clipboardCommand(args []string) error {
 		}
 		return call("settings.set", map[string]any{"key": "clipboardLimit", "value": limit})
 	}
-	return fmt.Errorf("use: flux-cli clipboard [clear [--all]|delete ID|limit [N]]")
+	return fmt.Errorf("use: flux-cli clipboard [clear [--all]|delete ID|limit [N]|pause|resume]")
 }
 
 func snippetCommand(args []string) error {

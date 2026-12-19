@@ -273,6 +273,14 @@ See [clipboard images](features.md#clipboard-images).
 `flux-cli clipboard clear` removes unpinned clipboard history. Add `--all` to also remove saved snippets.
 `flux-cli clipboard delete ID` deletes a history entry or saved snippet.
 `flux-cli clipboard limit [N]` shows or sets the number of clipboard history entries to keep (1 to 500, default 50).
+`flux-cli clipboard pause` stops the send of copies from the computer to the phones.
+During the pause, a text or an image that you copy on the computer does not reach a phone and does not enter the clipboard history.
+Flux does not send these copies after the pause, also not when a phone connects again.
+Copies from the phone still reach the computer, and notifications, text messages, and calls work as before.
+`flux-cli clip` still sends on request.
+`flux-cli clipboard resume` ends the pause.
+The pause lives in the memory of `fluxd`, and `config.toml` does not change.
+A restart of `fluxd` ends the pause.
 `flux-cli notifications clear` dismisses the phone notifications on the phone and on the desktop. Ongoing notifications stay.
 
 To send an SMS, set the recipient and message first:

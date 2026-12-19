@@ -239,6 +239,13 @@ func (d *Daemon) stopClipSend() {
 func (d *Daemon) onLocalClipboard(text string) {
 	fits := len(text) <= maxSentText
 	d.mu.Lock()
+	if d.clipPaused {
+		// A copy during the pause stays on this computer. A device that
+		// connects later gets no older text in place of it.
+		d.content.lastClip = ""
+		d.mu.Unlock()
+		return
+	}
 	d.lastLocalClip = time.Now()
 	d.lastClipAt = d.lastLocalClip
 	// A device that connects later gets no older text in place of a text
@@ -283,6 +290,11 @@ func (d *Daemon) onLocalImage(data []byte, mime string) {
 		l   *lan.Link
 	}
 	d.mu.Lock()
+	if d.clipPaused {
+		d.content.lastClip = ""
+		d.mu.Unlock()
+		return
+	}
 	d.lastLocalClip = time.Now()
 	d.lastClipAt = d.lastLocalClip
 	// A device that connects later gets no older text in place of the
@@ -311,7 +323,7 @@ func (d *Daemon) onLocalImage(data []byte, mime string) {
 		defer cancel()
 		for _, t := range targets {
 			d.mu.Lock()
-			ok := t.dev.Paired && t.dev.link == t.l && d.cfg.AutoClipboard && d.permittedLocked(t.dev.ID, "clipboard")
+			ok := t.dev.Paired && t.dev.link == t.l && d.cfg.AutoClipboard && !d.clipPaused && d.permittedLocked(t.dev.ID, "clipboard")
 			d.mu.Unlock()
 			if !ok || ctx.Err() != nil {
 				continue
@@ -333,7 +345,7 @@ func (d *Daemon) onLocalImage(data []byte, mime string) {
 func (d *Daemon) sendConnectClipboard(l *lan.Link) {
 	d.mu.Lock()
 	text, ts, auto := d.content.lastClip, d.lastLocalClip.UnixMilli(), d.cfg.AutoClipboard
-	auto = auto && d.permittedLocked(l.DeviceID(), "clipboard")
+	auto = auto && !d.clipPaused && d.permittedLocked(l.DeviceID(), "clipboard")
 	d.mu.Unlock()
 	if !auto || text == "" || ts <= 0 {
 		return
@@ -729,4 +741,21 @@ func (d *Daemon) clearClips(all bool) error {
 
 	d.markDirty()
 	return nil
+}
+
+// SetClipboardPaused pauses or resumes the send of local copies. The pause
+// lives in memory only. A copy during the pause never reaches a device or
+// the clipboard history, and a resume does not send it.
+func (d *Daemon) SetClipboardPaused(paused bool) {
+	d.mu.Lock()
+	changed := d.clipPaused != paused
+	d.clipPaused = paused
+	d.mu.Unlock()
+	if paused {
+		// An image that is on its way stops.
+		d.stopClipSend()
+	}
+	if changed {
+		d.markDirty()
+	}
 }

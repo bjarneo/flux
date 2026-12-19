@@ -58,7 +58,7 @@ Method names and parameter handling live in `internal/core/api.go`.
 ## State and events
 
 Call `state` for a snapshot.
-The snapshot includes `self`, `devices`, `clipboard`, `transfers`, `commands`, `settings`, `webcam`, `mic`, `screen`, `desktop`, `speaker`, `browse`, and `herdr`.
+The snapshot includes `self`, `devices`, `clipboard`, `clipboardPaused`, `transfers`, `commands`, `settings`, `webcam`, `mic`, `screen`, `desktop`, `speaker`, `browse`, and `herdr`.
 `browse` lists the [Browse PC](features.md#browse-pc) sessions, the oldest first: the `device` ID, the `name`, and `since`, the Unix time of the start.
 
 `self` describes this computer:
@@ -143,7 +143,7 @@ A device that is not paired shows only while it has a link.
 | Pairing | `pair.address`, `pair.request`, `pair.accept`, `pair.reject`, `pair.unpair` |
 | Addresses | `addresses.add`, `addresses.remove` |
 | Device | `ring`, `ping` |
-| Sharing | `clipboard.send`, `clipboard.copy`, `share.files`, `share.text`, `share.url`, `transfer.cancel` |
+| Sharing | `clipboard.send`, `clipboard.copy`, `clipboard.pause`, `clipboard.resume`, `share.files`, `share.text`, `share.url`, `transfer.cancel` |
 | Commands | `commands.add`, `commands.remove`, `commands.run` |
 | Notifications | `notification.dismiss`, `notification.dismissAll`, `notification.reply`, `notification.action`, `notification.copy`, `notify.send` |
 | Text messages | `sms.refresh`, `sms.thread`, `sms.send` |
@@ -348,6 +348,8 @@ The [workflow controls](workflows.md) expose these additional IPC methods:
 | Method | Parameters |
 | --- | --- |
 | `transfer.retry`, `transfer.cancel` | `id` identifies a transfer. |
+| `clipboard.pause` | No parameters. Local copies on the computer do not go to a device or to the clipboard history until `clipboard.resume`. A restart of `fluxd` ends the pause. |
+| `clipboard.resume` | No parameters. Ends the pause of `clipboard.pause`. |
 | `clipboard.delete` | `id` identifies a history entry or saved snippet to delete. |
 | `clipboard.clear` | Optional `all` to also remove saved snippets. |
 | `clipboard.pin` | `id` identifies a history entry. Optional `expires` is a Unix timestamp in seconds. |
@@ -360,6 +362,7 @@ The [workflow controls](workflows.md) expose these additional IPC methods:
 | `automation.add` | `config` contains `event`, `command`, and optional `device`, `below`, `cooldown`, and `disabled`. |
 
 The settings snapshot includes `deviceRules`, `notificationRules`, and `automationRules`.
+`clipboardPaused` is `true` while the pause of `clipboard.pause` is on.
 Clipboard entries include `pinned` and optional `expires` for saved snippets.
 Queued transfers use `waiting` while the device is offline or a retry waits.
 

@@ -159,11 +159,12 @@ func (d *Daemon) Snapshot() json.RawMessage {
 			"tcpPort": d.lanPort(), "version": d.opts.Version,
 			"pendingVersion": d.pendingVersion,
 		},
-		"devices":   views,
-		"update":    d.updateViewLocked(),
-		"clipboard": clip,
-		"transfers": transfers,
-		"commands":  commands,
+		"devices":         views,
+		"update":          d.updateViewLocked(),
+		"clipboard":       clip,
+		"clipboardPaused": d.clipPaused,
+		"transfers":       transfers,
+		"commands":        commands,
 		"settings": map[string]any{
 			"autoClipboard":     d.cfg.AutoClipboard,
 			"clipboardLimit":    d.cfg.ClipLimit(),
@@ -303,6 +304,12 @@ func (d *Daemon) Call(ctx context.Context, method string, raw json.RawMessage) (
 			return nil, apiErr("bad_params", "text is empty")
 		}
 		return ok, d.clip.Set(p.Text)
+	case "clipboard.pause":
+		d.SetClipboardPaused(true)
+		return ok, nil
+	case "clipboard.resume":
+		d.SetClipboardPaused(false)
+		return ok, nil
 	case "clipboard.delete":
 		return ok, d.deleteClip(p.ID)
 	case "clipboard.clear":

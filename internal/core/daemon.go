@@ -38,7 +38,9 @@ type Daemon struct {
 	lan     *lan.Provider
 	devices map[string]*Device
 
-	clipboard     []ClipEntry
+	clipboard []ClipEntry
+	// clipPaused stops the send of local copies to devices. It is not saved.
+	clipPaused    bool
 	snippets      []ClipEntry
 	snippetsDir   string
 	lastLocalClip time.Time
