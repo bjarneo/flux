@@ -206,7 +206,16 @@
     }
     panX = 0;
     window.scrollTo(0, 0);
-    requestAnimationFrame(function () {
+    // A new font size reaches the rendered cells one frame later. A fit
+    // after a large change of the width, for example after an unfold,
+    // measures the cells in the second frame, so that the grid does not
+    // come from the old font.
+    var frames = requestGrid ? 2 : 1;
+    var next = function () {
+      if (--frames > 0) {
+        requestAnimationFrame(next);
+        return;
+      }
       if (requestGrid) {
         // Use the rendered cell size of xterm, not a font-metric
         // estimate, so the PTY grid reaches the edges without leaving a
@@ -222,7 +231,8 @@
       }
       place(true);
       report();
-    });
+    };
+    requestAnimationFrame(next);
   }
 
   window.FluxTerminal = {
