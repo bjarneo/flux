@@ -83,6 +83,22 @@ Item {
       compare(Fmt.appIcon("Signal"), "chat")
     }
 
+    function test_linkify() {
+      var c = "#abc"
+      compare(Fmt.linkify("hello world", c), "hello world")
+      compare(Fmt.linkify("<b>x</b> & y", c), "&lt;b&gt;x&lt;/b&gt; &amp; y")
+      compare(Fmt.linkify("a\nb", c), "a<br>b")
+      compare(Fmt.linkify("see https://x.com/a.", c),
+        'see <a href="https://x.com/a" style="color:#abc">https://x.com/a</a>.')
+      compare(Fmt.linkify("<https://x.com>", c),
+        '&lt;<a href="https://x.com" style="color:#abc">https://x.com</a>&gt;')
+      compare(Fmt.linkify("http://x.com?a=1&b=2\nnext", c),
+        '<a href="http://x.com?a=1&amp;b=2" style="color:#abc">http://x.com?a=1&amp;b=2</a><br>next')
+      var bad = Fmt.linkify('https://e.com"style="font-size:99px"onx="', c)
+      compare(bad, '<a href="https://e.com" style="color:#abc">https://e.com</a>&quot;style=&quot;font-size:99px&quot;onx=&quot;')
+      verify(bad.indexOf('"font-size') < 0)
+    }
+
     function test_urlToPath() {
       compare(Fmt.urlToPath("file:///home/u/a%20b.txt"), "/home/u/a b.txt")
       compare(Fmt.urlToPath("file://localhost/home/u/notes"), "/home/u/notes")

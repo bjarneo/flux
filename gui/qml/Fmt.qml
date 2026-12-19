@@ -4,15 +4,29 @@ import QtQuick
 // Text helpers for sizes, rates, times, device labels, and icons.
 QtObject {
   // Plain text as HTML for a rich TextEdit: text is escaped, and each
-  // http(s) address becomes a link in the given color.
+  // http(s) address becomes a link in the given color. The addresses are
+  // found in the raw text first. Then each part is escaped on its own.
   function linkify(text, color) {
-    var esc = String(text || "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/\n/g, "<br>")
-    return esc.replace(/https?:\/\/[^\s<]+/g, function (u) {
+    var raw = String(text || "")
+    var esc = function (t) {
+      return t.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;").replace(/'/g, "&#39;")
+    }
+    var plain = function (t) { return esc(t).replace(/\n/g, "<br>") }
+    var re = /https?:\/\/[^\s"'<>]+/g
+    var out = ""
+    var last = 0
+    var m
+    while ((m = re.exec(raw)) !== null) {
+      var u = m[0]
       var tail = ""
-      var m = u.match(/[.,;:!?)\]]+$/)
-      if (m) { tail = m[0]; u = u.slice(0, -tail.length) }
-      return '<a href="' + u + '" style="color:' + color + '">' + u + "</a>" + tail
-    })
+      var t = u.match(/[.,;:!?)\]]+$/)
+      if (t) { tail = t[0]; u = u.slice(0, -tail.length) }
+      out += plain(raw.slice(last, m.index))
+      out += '<a href="' + esc(u) + '" style="color:' + esc(String(color)) + '">' + esc(u) + "</a>" + plain(tail)
+      last = m.index + m[0].length
+    }
+    return out + plain(raw.slice(last))
   }
 
   function bytes(n) {
