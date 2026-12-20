@@ -88,6 +88,7 @@ After an update, it also prints the new `fluxd` version that waits for its resta
 When the [release check](configuration.md#release-check) found a newer release, it prints that release.
 
 `flux-cli update --check` asks GitHub for the latest release and prints it.
+When `fluxd` runs and its cached release differs, it also updates the release that the window offers.
 `flux-cli update` also installs it.
 For a pacman package, it checks `SHA256SUMS.sig` with the public release key when the build has one.
 Then it downloads the release package, checks it against `SHA256SUMS`, and runs `sudo pacman -U`.

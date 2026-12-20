@@ -10,6 +10,7 @@ import (
 	"syscall"
 	"time"
 
+	"flux/internal/config"
 	"flux/internal/desktop"
 	"flux/internal/release"
 )
@@ -88,16 +89,41 @@ func saveRelease(r releaseInfo) error {
 	return os.Rename(tmp, releasePath())
 }
 
+// initRelease loads the cached release once. Run calls it before closing
+// ready, so IPC calls see the cache immediately and releaseLoop cannot
+// overwrite an earlier manual check.
+func (d *Daemon) initRelease() {
+	if d.opts.ReleaseURL == "" {
+		return
+	}
+	d.releaseMu.Lock()
+	defer d.releaseMu.Unlock()
+	d.mu.Lock()
+	if d.releaseLoaded {
+		d.mu.Unlock()
+		return
+	}
+	d.mu.Unlock()
+	info := loadRelease()
+	// After an update of fluxd, a cache from an earlier release is stale.
+	// Clearing CheckedAt starts 1 fresh check after ReleaseDelay instead
+	// of waiting up to 1 day.
+	if release.Newer(d.opts.Version, info.Version) {
+		info.CheckedAt = 0
+	}
+	d.mu.Lock()
+	d.release = info
+	d.releaseLoaded = true
+	d.mu.Unlock()
+	d.markDirty()
+}
+
 // releaseLoop checks for a new release while check_updates is on.
 func (d *Daemon) releaseLoop(ctx context.Context) {
 	if d.opts.ReleaseURL == "" {
 		return
 	}
-	info := loadRelease()
-	d.mu.Lock()
-	d.release = info
-	d.mu.Unlock()
-	d.markDirty()
+	d.initRelease()
 
 	timer := time.NewTimer(d.releaseWait(time.Now(), d.opts.ReleaseDelay))
 	defer timer.Stop()
@@ -115,7 +141,7 @@ func (d *Daemon) releaseLoop(ctx context.Context) {
 			due = d.releaseWait(time.Now(), 0) == 0
 		}
 		if due {
-			_ = d.checkRelease(ctx)
+			_ = d.checkReleaseIfDue(ctx)
 		}
 		if !timer.Stop() {
 			select {
@@ -161,10 +187,65 @@ func (d *Daemon) wakeRelease() {
 	}
 }
 
+// checkReleaseNow asks GitHub for the latest release now, when the
+// release check is on.
+func (d *Daemon) checkReleaseNow(ctx context.Context) error {
+	d.mu.Lock()
+	enabled := d.cfg.CheckUpdates
+	d.mu.Unlock()
+	if !enabled {
+		return apiErr("check_off", "The release check is off. To turn it on, set check_updates = true in %s", config.Path())
+	}
+	if d.opts.ReleaseURL == "" {
+		return apiErr("check_off", "The release check is off in this fluxd")
+	}
+	if err := d.checkRelease(ctx); err != nil {
+		if ctx.Err() != nil {
+			return err
+		}
+		return apiErr("cannot_reach", "Cannot reach GitHub: %v", err)
+	}
+	return nil
+}
+
 // checkRelease asks GitHub for the latest release. On an error, fluxd
 // keeps the last answer and logs the error once.
 func (d *Daemon) checkRelease(ctx context.Context) error {
+	d.releaseMu.Lock()
+	defer d.releaseMu.Unlock()
+	return d.checkReleaseLocked(ctx)
+}
+
+// checkReleaseIfDue asks GitHub when a check is still due after waiting
+// for any in-flight check to end.
+func (d *Daemon) checkReleaseIfDue(ctx context.Context) error {
+	d.releaseMu.Lock()
+	defer d.releaseMu.Unlock()
+	if d.releaseWait(time.Now(), 0) != 0 {
+		return nil
+	}
+	return d.checkReleaseLocked(ctx)
+}
+
+// ensureRelease checks GitHub once when fluxd has no cached release yet
+// or its cache was invalidated after an update.
+func (d *Daemon) ensureRelease(ctx context.Context) error {
+	d.releaseMu.Lock()
+	defer d.releaseMu.Unlock()
+	d.mu.Lock()
+	need := d.cfg.CheckUpdates && d.opts.ReleaseURL != "" && d.release.CheckedAt == 0
+	d.mu.Unlock()
+	if !need {
+		return nil
+	}
+	return d.checkReleaseLocked(ctx)
+}
+
+func (d *Daemon) checkReleaseLocked(ctx context.Context) error {
 	r, err := release.Latest(ctx, d.opts.ReleaseURL, d.opts.Version)
+	if err != nil && ctx.Err() != nil {
+		return err
+	}
 	now := time.Now()
 	d.mu.Lock()
 	d.releaseTried, d.releaseWoken = now, false
@@ -197,7 +278,7 @@ func (d *Daemon) checkRelease(ctx context.Context) error {
 		info.Sig = sig.URL
 	}
 	known := d.release.Version
-	d.release, d.releaseErr = info, ""
+	d.release, d.releaseErr, d.releaseLoaded = info, "", true
 	d.mu.Unlock()
 	if err := saveRelease(info); err != nil {
 		d.logf("release check: %v", err)
@@ -270,8 +351,19 @@ func (d *Daemon) appUpdateLocked(dev *Device) string {
 // it against SHA256SUMS and its signature, and sends it to the phone. The
 // phone opens the Android installer from its notification. The installer
 // accepts only an app with the same signing key. Only 1 app update runs
-// at a time.
-func (d *Daemon) sendAppUpdate(dev *Device) error {
+// at a time. When fluxd has no cached release yet, or its cache is from
+// an earlier release, it checks GitHub first.
+func (d *Daemon) sendAppUpdate(ctx context.Context, dev *Device) error {
+	d.mu.Lock()
+	needCheck := dev.Paired && dev.App == "android" && d.appSending == "" && d.cfg.CheckUpdates && d.opts.ReleaseURL != "" && d.release.CheckedAt == 0
+	d.mu.Unlock()
+	var checkErr error
+	if needCheck {
+		checkErr = d.ensureRelease(ctx)
+		if checkErr != nil && ctx.Err() != nil {
+			return checkErr
+		}
+	}
 	d.mu.Lock()
 	paired, name := dev.Paired, dev.Name
 	version := d.appUpdateLocked(dev)
@@ -283,6 +375,8 @@ func (d *Daemon) sendAppUpdate(dev *Device) error {
 	switch {
 	case !paired:
 		return apiErr("not_paired", "%s is not paired", name)
+	case version == "" && checkErr != nil:
+		return apiErr("cannot_reach", "Cannot reach GitHub: %v", checkErr)
 	case version == "":
 		return apiErr("no_update", "No newer Flux for Android is available for %s", name)
 	case busy != "":

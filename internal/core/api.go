@@ -346,6 +346,8 @@ func (d *Daemon) Call(ctx context.Context, method string, raw json.RawMessage) (
 		return ok, d.removeAutomation(p.ID)
 	case "update.install":
 		return ok, d.installUpdate()
+	case "update.check":
+		return ok, d.checkReleaseNow(ctx)
 	}
 
 	// An unknown method gets its own error before the device choice, so
@@ -458,7 +460,7 @@ func (d *Daemon) Call(ctx context.Context, method string, raw json.RawMessage) (
 	case "sms.send":
 		return ok, d.SendSms(dev, p.Addresses, p.Body)
 	case "update.sendApp":
-		return ok, d.sendAppUpdate(dev)
+		return ok, d.sendAppUpdate(ctx, dev)
 	}
 	return nil, apiErr("unknown_method", "Unknown method %q", method)
 }
