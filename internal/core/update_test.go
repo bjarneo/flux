@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -188,12 +189,12 @@ func TestAppUpdate(t *testing.T) {
 	if got := d.appUpdateLocked(stranger); got != "" {
 		t.Errorf("an offer %q for a device that is not paired", got)
 	}
-	if err := d.sendAppUpdate(stranger); err == nil || err.(*Error).Code != "not_paired" {
+	if err := d.sendAppUpdate(context.Background(), stranger); err == nil || err.(*Error).Code != "not_paired" {
 		t.Errorf("sendAppUpdate to a device that is not paired: %v", err)
 	}
 	// Only 1 app update runs at a time.
 	d.appSending = "tablet"
-	if err := d.sendAppUpdate(&Device{Name: "phone", App: "android", AppVersion: "0.6.0", Paired: true}); err == nil || err.(*Error).Code != "busy" {
+	if err := d.sendAppUpdate(context.Background(), &Device{Name: "phone", App: "android", AppVersion: "0.6.0", Paired: true}); err == nil || err.(*Error).Code != "busy" {
 		t.Errorf("a second app update: %v", err)
 	}
 	if what := d.Busy(); what == "" {
@@ -218,7 +219,7 @@ func TestAppUpdate(t *testing.T) {
 	if got := d.appUpdateLocked(&Device{App: "android", AppVersion: "0.6.0", Paired: true}); got != "" {
 		t.Errorf("an offer %q with the release check off", got)
 	}
-	if err := d.sendAppUpdate(&Device{Name: "phone", App: "android", AppVersion: "0.6.0", Paired: true}); err == nil {
+	if err := d.sendAppUpdate(context.Background(), &Device{Name: "phone", App: "android", AppVersion: "0.6.0", Paired: true}); err == nil {
 		t.Error("sendAppUpdate sent an app with no offer")
 	}
 }
@@ -443,5 +444,286 @@ func TestSendAppUnpaired(t *testing.T) {
 	}
 	if _, err := os.Stat(old); !os.IsNotExist(err) {
 		t.Errorf("the APK of the earlier release stays: %v", err)
+	}
+}
+
+// TestUpdateCheck checks that update.check asks GitHub now and updates the
+// release and the cache, even before the daily check is due.
+func TestUpdateCheck(t *testing.T) {
+	var requests atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		n := requests.Add(1)
+		tag := "v0.7.0"
+		if n > 1 {
+			tag = "v0.8.0"
+		}
+		w.Write([]byte(`{"tag_name":"` + tag + `","html_url":"https://example.com/` + tag + `","assets":[]}`))
+	}))
+	defer srv.Close()
+	d := releaseDaemon(t, srv.URL)
+	if err := d.checkRelease(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if d.release.Version != "0.7.0" {
+		t.Fatalf("first release %q", d.release.Version)
+	}
+	if _, err := d.Call(context.Background(), "update.check", nil); err != nil {
+		t.Fatal(err)
+	}
+	if d.release.Version != "0.8.0" || loadRelease().Version != "0.8.0" {
+		t.Fatalf("after update.check: release %q, cache %q", d.release.Version, loadRelease().Version)
+	}
+
+	// A failed check keeps the last release and returns cannot_reach.
+	d.opts.ReleaseURL = closedURL(t)
+	if _, err := d.Call(context.Background(), "update.check", nil); errCode(err) != "cannot_reach" {
+		t.Fatalf("without a network: %v", err)
+	}
+	if d.release.Version != "0.8.0" || d.releaseErr == "" {
+		t.Fatalf("after a failed check: release %q, error %q", d.release.Version, d.releaseErr)
+	}
+
+	// With check_updates off, update.check asks nothing.
+	before := requests.Load()
+	d.cfg.CheckUpdates = false
+	if _, err := d.Call(context.Background(), "update.check", nil); errCode(err) != "check_off" || !strings.Contains(err.Error(), "check_updates = true") {
+		t.Fatalf("with the check off: %v", err)
+	}
+	if requests.Load() != before {
+		t.Fatal("update.check sent a request with the check off")
+	}
+
+	// Without a release address (for example in headless mode),
+	// update.check returns check_off without telling the user to change
+	// config.toml.
+	d.cfg.CheckUpdates = true
+	d.opts.ReleaseURL = ""
+	if _, err := d.Call(context.Background(), "update.check", nil); errCode(err) != "check_off" || strings.Contains(err.Error(), "check_updates") {
+		t.Fatalf("without a release address: %v", err)
+	}
+}
+
+// TestReleaseAfterUpgrade checks that a newer fluxd does not wait 1 day
+// on a cache from an earlier release, and that a build ahead of the
+// latest tag checks once and then waits 1 day.
+func TestReleaseAfterUpgrade(t *testing.T) {
+	var requests atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests.Add(1)
+		w.Write([]byte(`{"tag_name":"v0.7.0","html_url":"https://example.com/v0.7.0","assets":[]}`))
+	}))
+	defer srv.Close()
+
+	d := releaseDaemon(t, srv.URL)
+	d.opts.Version = "0.7.0"
+	if err := saveRelease(releaseInfo{Version: "0.6.0", CheckedAt: time.Now().Unix()}); err != nil {
+		t.Fatal(err)
+	}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() {
+		d.releaseLoop(ctx)
+		close(done)
+	}()
+	waitRelease(t, d, "0.7.0")
+	cancel()
+	<-done
+	if got := loadRelease().Version; got != "0.7.0" {
+		t.Fatalf("cache after upgrade %q, want 0.7.0", got)
+	}
+
+	// A build ahead of GitHub checks once at start and then waits 1 day.
+	before := requests.Load()
+	ahead := releaseDaemon(t, srv.URL)
+	ahead.opts.Version = "0.8.0"
+	if err := saveRelease(releaseInfo{Version: "0.6.0", CheckedAt: time.Now().Unix()}); err != nil {
+		t.Fatal(err)
+	}
+	ctx2, cancel2 := context.WithCancel(context.Background())
+	done2 := make(chan struct{})
+	go func() {
+		ahead.releaseLoop(ctx2)
+		close(done2)
+	}()
+	waitRelease(t, ahead, "0.7.0")
+	if w := ahead.releaseWait(time.Now(), 0); w < releaseInterval-time.Minute {
+		t.Fatalf("wait after 1 check on a newer build: %v", w)
+	}
+	cancel2()
+	<-done2
+	if got := requests.Load() - before; got != 1 {
+		t.Fatalf("requests for a build ahead of GitHub: %d, want 1", got)
+	}
+}
+
+// TestSendAppRefresh checks that sendAppUpdate checks GitHub once when
+// fluxd has no fresh cached release yet, uses the cache after that, and
+// returns cannot_reach when that first check fails without a cached offer.
+func TestSendAppRefresh(t *testing.T) {
+	var requests atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests.Add(1)
+		w.Write([]byte(`{"tag_name":"v0.7.0","html_url":"https://example.com/v0.7.0","assets":[
+			{"name":"flux-android-0.7.0.apk","browser_download_url":"https://example.com/apk","size":8},
+			{"name":"SHA256SUMS","browser_download_url":"https://example.com/sums","size":1},
+			{"name":"SHA256SUMS.sig","browser_download_url":"https://example.com/sig","size":1}]}`))
+	}))
+	defer srv.Close()
+
+	d := releaseDaemon(t, srv.URL)
+	d.opts.Version = "0.7.0"
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	d.ctx = ctx
+	// Simulate an invalidated cache from an earlier release before
+	// ReleaseDelay has ended.
+	d.release = releaseInfo{Version: "0.6.0", CheckedAt: 0}
+	dev := &Device{Name: "phone", App: "android", AppVersion: "0.6.0", Paired: true}
+	if err := d.sendAppUpdate(context.Background(), dev); err != nil {
+		t.Fatalf("sendAppUpdate with an invalidated cache: %v", err)
+	}
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		d.mu.Lock()
+		busy := d.appSending
+		d.mu.Unlock()
+		if busy == "" {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("appSending did not clear")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if got := requests.Load(); got != 1 {
+		t.Fatalf("requests after first sendAppUpdate: %d, want 1", got)
+	}
+	if d.release.Version != "0.7.0" || d.release.CheckedAt == 0 || loadRelease().Version != "0.7.0" {
+		t.Fatalf("release after sendAppUpdate: %+v, cache %q", d.release, loadRelease().Version)
+	}
+
+	// With a fresh cache, sendAppUpdate does not ask GitHub again, even
+	// when the phone already runs the cached version.
+	dev.AppVersion = "0.7.0"
+	if err := d.sendAppUpdate(context.Background(), dev); errCode(err) != "no_update" {
+		t.Fatalf("sendAppUpdate with a current phone: %v", err)
+	}
+	if got := requests.Load(); got != 1 {
+		t.Fatalf("sendAppUpdate asked GitHub with a fresh cache: %d requests", got)
+	}
+
+	// Without a network and with an invalidated cache and no cached offer,
+	// sendAppUpdate returns cannot_reach.
+	d.opts.ReleaseURL = closedURL(t)
+	d.release = releaseInfo{Version: "0.6.0", CheckedAt: 0}
+	dev.AppVersion = "0.6.0"
+	if err := d.sendAppUpdate(context.Background(), dev); errCode(err) != "cannot_reach" {
+		t.Fatalf("sendAppUpdate offline with an invalidated cache: %v", err)
+	}
+}
+
+// TestReleaseInFlightCoalesce checks that releaseLoop does not issue a
+// second GitHub request when ReleaseDelay expires while an on-demand
+// check is already in flight, and that initRelease does not overwrite a
+// freshly fetched release.
+func TestReleaseInFlightCoalesce(t *testing.T) {
+	var requests atomic.Int32
+	started := make(chan struct{})
+	proceed := make(chan struct{})
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if requests.Add(1) == 1 {
+			close(started)
+			<-proceed
+		}
+		w.Write([]byte(`{"tag_name":"v0.7.0","html_url":"https://example.com/v0.7.0","assets":[]}`))
+	}))
+	defer srv.Close()
+
+	d := releaseDaemon(t, srv.URL)
+	d.opts.Version = "0.7.0"
+	d.opts.ReleaseDelay = 20 * time.Millisecond
+	if err := saveRelease(releaseInfo{Version: "0.6.0", CheckedAt: time.Now().Unix()}); err != nil {
+		t.Fatal(err)
+	}
+	d.initRelease()
+	if d.release.Version != "0.6.0" || d.release.CheckedAt != 0 {
+		t.Fatalf("after initRelease: %+v", d.release)
+	}
+
+	callDone := make(chan error, 1)
+	go func() {
+		_, err := d.Call(context.Background(), "update.check", nil)
+		callDone <- err
+	}()
+	<-started
+
+	ctx, cancel := context.WithCancel(context.Background())
+	loopDone := make(chan struct{})
+	go func() {
+		d.releaseLoop(ctx)
+		close(loopDone)
+	}()
+	// Let ReleaseDelay expire while the on-demand check holds releaseMu.
+	time.Sleep(60 * time.Millisecond)
+	close(proceed)
+	if err := <-callDone; err != nil {
+		t.Fatal(err)
+	}
+	// Give releaseLoop a moment to wake from releaseMu and reset its timer.
+	time.Sleep(30 * time.Millisecond)
+	cancel()
+	<-loopDone
+
+	if got := requests.Load(); got != 1 {
+		t.Fatalf("requests with overlapping timer and update.check: %d, want 1", got)
+	}
+	if d.release.Version != "0.7.0" {
+		t.Fatalf("release after releaseLoop: %q, want 0.7.0", d.release.Version)
+	}
+	// A subsequent initRelease call cannot overwrite the fetched release.
+	if err := saveRelease(releaseInfo{Version: "0.5.0", CheckedAt: time.Now().Unix()}); err != nil {
+		t.Fatal(err)
+	}
+	d.initRelease()
+	if d.release.Version != "0.7.0" {
+		t.Fatalf("release after second initRelease: %q, want 0.7.0", d.release.Version)
+	}
+}
+
+// TestUpdateCheckCancel checks that a canceled caller context does not
+// record a daemon release error or delay the next automatic check.
+func TestUpdateCheckCancel(t *testing.T) {
+	started := make(chan struct{})
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		select {
+		case <-started:
+		default:
+			close(started)
+		}
+		<-r.Context().Done()
+	}))
+	defer srv.Close()
+
+	d := releaseDaemon(t, srv.URL)
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() {
+		_, err := d.Call(ctx, "update.check", nil)
+		done <- err
+	}()
+	<-started
+	cancel()
+	if err := <-done; err == nil {
+		t.Fatal("no error on canceled update.check")
+	}
+	d.mu.Lock()
+	releaseErr, releaseTried := d.releaseErr, d.releaseTried
+	d.mu.Unlock()
+	if releaseErr != "" || !releaseTried.IsZero() {
+		t.Fatalf("canceled call changed daemon state: err=%q tried=%v", releaseErr, releaseTried)
+	}
+	if w := d.releaseWait(time.Now(), 0); w != 0 {
+		t.Fatalf("wait after canceled call: %v, want 0", w)
 	}
 }

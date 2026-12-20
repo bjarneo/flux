@@ -115,10 +115,14 @@ type Daemon struct {
 	// release is the last answer of the release check. releaseErr is the
 	// error of the last check, or "". releaseTried is the time of the last
 	// check. releaseWake starts a check when one is due.
-	release      releaseInfo
-	releaseErr   string
-	releaseTried time.Time
-	releaseWake  chan struct{}
+	release       releaseInfo
+	releaseLoaded bool
+	releaseErr    string
+	releaseTried  time.Time
+	releaseWake   chan struct{}
+	// releaseMu runs 1 release check at a time, so a manual check and the
+	// daily check do not race on the cache.
+	releaseMu sync.Mutex
 
 	// herdrPath is the API socket of herdr. herdrRunning, herdrAgents,
 	// herdrTerms, herdrPlaces, and herdrKinds are the last state that the
@@ -492,6 +496,7 @@ func (d *Daemon) Run() error {
 	d.lan = p
 	d.fixPortsLocked(p)
 	d.mu.Unlock()
+	d.initRelease()
 	close(d.ready)
 	d.logf("fluxd %s listening on TCP %d as %q", d.selfID, p.TCPPort(), d.Name())
 	go d.releaseLoop(ctx)

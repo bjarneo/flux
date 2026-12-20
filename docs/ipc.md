@@ -151,11 +151,13 @@ A device that is not paired shows only while it has a link.
 | Streams | `webcam.start`, `webcam.config`, `webcam.stop`, `mic.start`, `mic.stop`, `speaker.start`, `speaker.stop`, `screen.stop`, `desktop.stop`, `browse.stop` |
 | Approval | `approve.request`, `approve.wait`, `approve.enroll`, `approve.cancel` |
 | SSH key | `ssh.keys` |
-| Settings and updates | `settings.set`, `update.install`, `update.sendApp` |
+| Settings and updates | `settings.set`, `update.install`, `update.check`, `update.sendApp` |
 
 `share.files` takes `paths`, a list of absolute file paths. A relative path returns the error code `bad_params`.
 `update.install` opens a terminal that runs `flux-cli update`.
+`update.check` asks GitHub for the latest release now and updates the cached release and the offer, even before the daily check is due. It returns `check_off` when the release check is off, and `cannot_reach` when GitHub does not answer.
 `update.sendApp` with a `device` downloads the Android app of the latest release, checks it, and sends it to that phone.
+When `fluxd` has no cached release yet, or its cache is from an earlier release, `update.sendApp` checks GitHub first.
 It sends the APK for the first ABI that the phone reports and the release has, or `flux-android-VERSION.apk`.
 It first checks `SHA256SUMS.sig` with the public release key when the build of `fluxd` has one.
 Then it checks the APK against `SHA256SUMS`.
@@ -197,7 +199,7 @@ Without `device`, a method uses the only connected paired device.
 | `approve.request`, `approve.enroll`, `approve.wait`, `approve.cancel` | For the approval helper and `flux-cli approve`. See [approval](#approval). |
 | `ssh.keys` | None. The result has the ssh-agent `socket`, an `error` when `fluxd` has no socket, and the `keys` of the connected phones. Each key has `device`, `name`, `key` for `authorized_keys`, and `fingerprint`. See [SSH key on the phone](ssh.md). |
 | `settings.set` | `key`, `value` |
-| `update.install` | None |
+| `update.install`, `update.check` | None |
 | `update.sendApp` | `device` |
 
 `share.url` takes only an `http` or `https` URL with a host.

@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -123,5 +124,49 @@ func TestInstallPackageNoAUR(t *testing.T) {
 	}
 	if _, err := os.Stat(mark); err != nil {
 		t.Errorf("yay did not run for a release without the package: %v", err)
+	}
+}
+
+// TestRefreshDaemonRelease checks that update --check updates the offer of
+// a running fluxd when its cached release is earlier, and asks nothing when
+// the cache is already current.
+func TestRefreshDaemonRelease(t *testing.T) {
+	h := &recordHandler{
+		state: map[string]any{"update": map[string]any{"enabled": true, "latest": "0.20.2"}},
+		errs:  map[string]error{},
+	}
+	serveRecord(t, h)
+	refreshDaemonRelease("0.21.0")
+	h.mu.Lock()
+	calls := append([]string(nil), h.calls...)
+	h.calls = nil
+	h.mu.Unlock()
+	want := []string{"state ", "update.check "}
+	if !reflect.DeepEqual(calls, want) {
+		t.Fatalf("calls %q, want %q", calls, want)
+	}
+
+	h.mu.Lock()
+	h.state = map[string]any{"update": map[string]any{"enabled": true, "latest": "0.21.0"}}
+	h.mu.Unlock()
+	refreshDaemonRelease("0.21.0")
+	h.mu.Lock()
+	calls = append([]string(nil), h.calls...)
+	h.mu.Unlock()
+	if !reflect.DeepEqual(calls, []string{"state "}) {
+		t.Fatalf("calls with the current release %q", calls)
+	}
+
+	// With the release check off, update --check does not ask fluxd.
+	h.mu.Lock()
+	h.calls = nil
+	h.state = map[string]any{"update": map[string]any{"enabled": false, "latest": ""}}
+	h.mu.Unlock()
+	refreshDaemonRelease("0.21.0")
+	h.mu.Lock()
+	calls = append([]string(nil), h.calls...)
+	h.mu.Unlock()
+	if !reflect.DeepEqual(calls, []string{"state "}) {
+		t.Fatalf("calls with the check off %q", calls)
 	}
 }

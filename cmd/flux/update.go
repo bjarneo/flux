@@ -42,15 +42,18 @@ func update(args []string, device string) error {
 	case !release.Valid(version):
 		fmt.Printf("flux-cli %s is a development build. The latest release is %s: %s\n", current, shown, page)
 		if checkOnly {
+			refreshDaemonRelease(latest)
 			return nil
 		}
 		return sourceUpdate()
 	case !release.Newer(latest, version):
 		fmt.Printf("Flux %s is the latest release, and this computer has %s\n", shown, current)
+		refreshDaemonRelease(latest)
 		return nil
 	}
 	fmt.Printf("Flux %s is available. This computer has %s\n%s\n", shown, current, page)
 	if checkOnly {
+		refreshDaemonRelease(latest)
 		return nil
 	}
 	exe, err := os.Executable()
@@ -65,6 +68,7 @@ func update(args []string, device string) error {
 		return err
 	}
 	waitForDaemon(latest)
+	refreshDaemonRelease(latest)
 	return nil
 }
 
@@ -78,6 +82,18 @@ func updatePhone(device string) error {
 	fmt.Println("fluxd downloads Flux for Android and sends it to the phone. To install it, open its notification on the phone")
 	fmt.Println("To follow the transfer, run: flux-cli status --json")
 	return nil
+}
+
+// refreshDaemonRelease updates the release that a running fluxd offers
+// when flux-cli found another one. It is best effort: flux-cli update
+// --check works without fluxd, and a running fluxd can be of an earlier
+// version.
+func refreshDaemonRelease(latest string) {
+	var s State
+	if err := callInto("state", nil, &s); err != nil || !s.Update.Enabled || s.Update.Latest == latest {
+		return
+	}
+	_ = call("update.check", nil)
 }
 
 // pacmanOwner returns the package that owns path, or "".
