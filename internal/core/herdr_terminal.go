@@ -287,8 +287,8 @@ func (d *Daemon) herdrTerminalOpen(dev *Device, l *lan.Link, req json.Number, pa
 		octx, ocancel := context.WithTimeout(ctx, wait)
 		attach, err := hc.OpenAttach(octx, hc.AttachConfig{
 			Path: d.hcPath, Terminal: herdrAppAddress(pane),
-			Cols: width, Rows: height, Observe: mode != "control",
-			ResizeNotifications: mode != "control",
+			Cols: width, Rows: height, History: herdrAppHistoryLines,
+			Observe: mode != "control", ResizeNotifications: mode != "control",
 		})
 		ocancel()
 		if err != nil {

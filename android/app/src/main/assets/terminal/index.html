@@ -41,10 +41,14 @@
   // With TalkBack on, xterm keeps the rows of the screen as text that
   // TalkBack can read.
   var reader = !!(bridge && bridge.screenReader && bridge.screenReader());
+  // The phone keeps the lines that scroll off the screen, so a swipe can
+  // scroll back through them. The first paint carries the history of the
+  // terminal from the computer.
+  var SCROLLBACK = 2000;
   var term = new Terminal({
     cols: 60,
     rows: 24,
-    scrollback: 0,
+    scrollback: SCROLLBACK,
     disableStdin: true,
     convertEol: false,
     cursorBlink: false,
@@ -255,6 +259,29 @@
           requestAnimationFrame(function () { bridge.drawn(session); });
         }
       });
+    },
+    // True when the program asked for mouse events. Then a scroll or a tap
+    // goes to the program as a mouse report instead of scrolling the
+    // scrollback here. xterm keeps the mode in its core service; without
+    // that service, an alternate-screen program is assumed to report it.
+    mouseActive: function () {
+      try {
+        var mouse = term._core && term._core.coreMouseService;
+        if (mouse && typeof mouse.areMouseEventsActive === "boolean") return mouse.areMouseEventsActive;
+      } catch (e) {}
+      return term.buffer.active.type !== "normal";
+    },
+    // Scrolls the local scrollback by lines, unless the program reports
+    // the mouse: then the computer sends the wheel to the program. Returns
+    // true when the scrollback moved.
+    scroll: function (lines) {
+      if (!lines || this.mouseActive()) return false;
+      term.scrollLines(lines);
+      return true;
+    },
+    // Scrolls back to the newest rows, as typing does in a terminal.
+    scrollToBottom: function () {
+      term.scrollToBottom();
     },
     theme: function (json) {
       var t = JSON.parse(json);

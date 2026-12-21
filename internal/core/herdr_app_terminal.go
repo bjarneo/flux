@@ -14,11 +14,18 @@ import (
 // phone, as the frame queue of the herdr CLI bridge does.
 const herdrAppFrameQueue = 16
 
+// herdrAppHistoryLines is how many scrollback lines the first paint of a
+// herdr app terminal carries, so the phone can scroll back through the
+// lines above its screen.
+const herdrAppHistoryLines = 2000
+
 // herdrAppTerminal streams one terminal of the herdr app through
 // herdr-core's terminal.attach. It has the same surface as the herdr CLI
 // bridge session, so the phone sees the same terminal frames, input,
-// resize, and close for both. herdr-core has no remote scroll or mouse
-// of a terminal, so those gestures do nothing here.
+// resize, and close for both. herdr-core has no remote scroll or mouse of
+// a terminal, so the terminal encodes its own: the phone scrolls its
+// scrollback, and fluxd sends wheel and click reports only while the
+// program reports the mouse.
 type herdrAppTerminal struct {
 	attach *hc.Attach
 	frames chan herdr.Frame
@@ -30,6 +37,7 @@ type herdrAppTerminal struct {
 	mu        sync.Mutex
 	seq       uint64
 	first     bool
+	modes     termModes
 	reason    string
 	err       error
 }
@@ -74,6 +82,7 @@ func (t *herdrAppTerminal) read() {
 			Full: t.first, Bytes: chunk,
 		}
 		t.first = false
+		t.modes.write(chunk)
 		t.mu.Unlock()
 		select {
 		case t.frames <- frame:
@@ -110,17 +119,48 @@ func (t *herdrAppTerminal) SendInput(text string) error {
 	return t.attach.SendInput([]byte(text))
 }
 
-// SendScroll does nothing for the herdr app. herdr-core has no remote
-// scroll of a terminal, and the stream stays open.
+// SendScroll sends one wheel step to the program when it reports the
+// mouse. Otherwise the phone scrolls its own scrollback, so nothing goes
+// to the terminal and the stream stays open.
 func (t *herdrAppTerminal) SendScroll(direction string, lines, column, row int) error {
-	return nil
+	if direction != "up" && direction != "down" {
+		return fmt.Errorf("herdr-core: invalid scroll direction %q", direction)
+	}
+	if lines < 1 {
+		return errors.New("herdr-core: scroll lines must be at least 1")
+	}
+	if column < 0 || row < 0 {
+		return fmt.Errorf("herdr-core: invalid cell %d,%d", column, row)
+	}
+	t.mu.Lock()
+	report := t.modes.wheel(direction, column, row)
+	t.mu.Unlock()
+	if report == nil {
+		return nil
+	}
+	return t.attach.SendInput(report)
 }
 
-// SendMouse does nothing for the herdr app. herdr-core does not encode
-// mouse events for the mode of the program, and raw escape bytes would
-// type into a program that reports no mouse.
+// SendMouse sends one pointer event to the program when its protocol
+// reports the mouse. Otherwise the event does nothing, so fluxd never
+// types an escape sequence into a program that did not ask for one.
 func (t *herdrAppTerminal) SendMouse(action, button string, column, row int) error {
-	return nil
+	if action != "down" && action != "up" && action != "drag" && action != "move" {
+		return fmt.Errorf("herdr-core: invalid mouse action %q", action)
+	}
+	if button != "left" && button != "middle" && button != "right" {
+		return fmt.Errorf("herdr-core: invalid mouse button %q", button)
+	}
+	if column < 0 || row < 0 {
+		return fmt.Errorf("herdr-core: invalid cell %d,%d", column, row)
+	}
+	t.mu.Lock()
+	report := t.modes.pointer(action, button, column, row)
+	t.mu.Unlock()
+	if report == nil {
+		return nil
+	}
+	return t.attach.SendInput(report)
 }
 
 // Resize changes the terminal to the size of the controller viewport.

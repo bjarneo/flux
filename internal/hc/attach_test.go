@@ -209,12 +209,12 @@ func TestAttachObserveResize(t *testing.T) {
 		})
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	a, err := OpenAttach(ctx, AttachConfig{Path: path, Terminal: "t4", Cols: 90, Rows: 20, Observe: true, ResizeNotifications: true})
+	a, err := OpenAttach(ctx, AttachConfig{Path: path, Terminal: "t4", Cols: 90, Rows: 20, History: 2000, Observe: true, ResizeNotifications: true})
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer a.Close()
-	if p := <-attaches; p["observe"] != true || p["resize_notifications"] != true || p["history"] != float64(0) {
+	if p := <-attaches; p["observe"] != true || p["resize_notifications"] != true || p["history"] != float64(2000) {
 		t.Fatalf("attach params = %v", p)
 	}
 	<-a.Data()

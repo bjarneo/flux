@@ -724,7 +724,8 @@ The other terminals are terminals.
 In the herdr app, you can read an agent, answer it with text and keys, get its notifications, review its changes, and close it.
 Flux cannot start agents or open terminals in the app yet.
 On Android, the **Live** key of an agent also shows the live terminal of the herdr app through `terminal.attach`: you can type, press keys, paste, and resize the pane.
-herdr-core has no remote scroll or mouse, so a scroll or a tap in the live terminal of the herdr app does nothing yet.
+The first paint carries the last 2000 lines of history, so a scroll gesture moves the scrollback of the phone.
+When the program reports the mouse, a scroll or a tap goes to it as a wheel or a mouse report instead.
 The output of an agent in the app has colors with a herdr-core that has the `ansi` option of `terminal.read`.
 With an older herdr-core, the output is plain text, and the choices of an opencode permission dialog take Keys instead of buttons.
 A terminal of the app takes text only with Enter after it.

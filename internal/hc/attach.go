@@ -49,11 +49,14 @@ const attachQueue = 16
 // AttachConfig configures a live stream to one terminal of herdr-core.
 // Cols and Rows are the size of the viewer in cells. Observe watches the
 // terminal and does not type in it or resize it; control owns its size.
+// History is how many scrollback lines the first paint carries, so the
+// phone can scroll back through the lines before the screen.
 type AttachConfig struct {
 	Path     string
 	Terminal string
 	Cols     int
 	Rows     int
+	History  int
 	Observe  bool
 
 	// ResizeNotifications asks for a RESIZE frame before each repaint
@@ -168,7 +171,7 @@ func OpenAttach(ctx context.Context, cfg AttachConfig) (*Attach, error) {
 			"rows":                 rows,
 			"observe":              cfg.Observe,
 			"resize_notifications": cfg.Observe && cfg.ResizeNotifications,
-			"history":              0,
+			"history":              cfg.History,
 			"display":              map[string]any{},
 		},
 	})

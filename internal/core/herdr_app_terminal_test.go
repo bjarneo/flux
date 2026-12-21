@@ -254,7 +254,8 @@ func TestHerdrAppTerminalOpenObserve(t *testing.T) {
 	}
 	params := <-c.attachParams
 	if params["terminal"] != "t4" || params["observe"] != true || params["cols"] != 100.0 ||
-		params["rows"] != 30.0 || params["resize_notifications"] != true {
+		params["rows"] != 30.0 || params["resize_notifications"] != true ||
+		params["history"] != float64(herdrAppHistoryLines) {
 		t.Fatalf("attach params = %v", params)
 	}
 	if f := nextCoreFrame(t, c.frames, hcCredit); binary.LittleEndian.Uint32(f.payload) != 5 {
@@ -294,7 +295,8 @@ func TestHerdrAppTerminalControl(t *testing.T) {
 		t.Fatalf("terminal_frame = %v", frame)
 	}
 	params := <-c.attachParams
-	if params["terminal"] != "t4" || params["observe"] != false || params["cols"] != 90.0 || params["rows"] != 25.0 {
+	if params["terminal"] != "t4" || params["observe"] != false || params["cols"] != 90.0 || params["rows"] != 25.0 ||
+		params["history"] != float64(herdrAppHistoryLines) {
 		t.Fatalf("attach params = %v", params)
 	}
 
@@ -328,6 +330,47 @@ func TestHerdrAppTerminalControl(t *testing.T) {
 	if f := nextCoreFrame(t, c.frames, hcClose); f.channel != 7 || len(f.payload) != 0 {
 		t.Fatalf("close frame = %+v", f)
 	}
+}
+
+// TestHerdrAppTerminalMouseReports checks that wheel and click reports
+// reach the program while it reports the mouse, and that nothing goes to
+// the terminal while it does not.
+func TestHerdrAppTerminalMouseReports(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	c := newFakeHerdrCore(t, hc.Terminal{Address: "t4", State: "live", Cols: 80, Rows: 24})
+	c.script = func(conn net.Conn, channel uint32) {
+		writeHCFrame(conn, channel, hcData, []byte("\x1b[?1000h\x1b[?1006hready"))
+	}
+	d := herdrAppDaemon(ctx, c)
+	desk, phone, _, _ := linkPair(t, ctx)
+	dev := &Device{ID: "phone1", Paired: true}
+	answers := herdrAnswers(t, phone)
+	d.handleHerdr(dev, desk, proto.New(proto.TypeFluxHerdr, map[string]any{
+		"kind": "terminal_open", "pane": "herdr-app/t4", "mode": "control", "cols": 80, "rows": 24, "request": 1}))
+	nextOpened(t, answers)
+	<-answers // the first frame
+
+	d.handleHerdr(dev, desk, proto.New(proto.TypeFluxHerdr, map[string]any{
+		"kind": "terminal_scroll", "session": "ts1", "direction": "up", "column": 5, "row": 3}))
+	if f := nextCoreFrame(t, c.frames, hcData); string(f.payload) != "\x1b[<64;6;4M" {
+		t.Fatalf("wheel up = %q", f.payload)
+	}
+	d.handleHerdr(dev, desk, proto.New(proto.TypeFluxHerdr, map[string]any{
+		"kind": "terminal_mouse", "session": "ts1", "action": "down", "button": "left", "column": 2, "row": 4}))
+	if f := nextCoreFrame(t, c.frames, hcData); string(f.payload) != "\x1b[<0;3;5M" {
+		t.Fatalf("mouse down = %q", f.payload)
+	}
+	d.handleHerdr(dev, desk, proto.New(proto.TypeFluxHerdr, map[string]any{
+		"kind": "terminal_mouse", "session": "ts1", "action": "up", "button": "left", "column": 2, "row": 4}))
+	if f := nextCoreFrame(t, c.frames, hcData); string(f.payload) != "\x1b[<0;3;5m" {
+		t.Fatalf("mouse up = %q", f.payload)
+	}
+	// The program turned the mouse off, so the next wheel step goes
+	// nowhere and the stream stays open.
+	d.handleHerdr(dev, desk, proto.New(proto.TypeFluxHerdr, map[string]any{
+		"kind": "terminal_release", "session": "ts1", "request": 2}))
+	nextClosed(t, answers)
 }
 
 // TestHerdrAppTerminalNeedsCore checks that an open of the herdr app

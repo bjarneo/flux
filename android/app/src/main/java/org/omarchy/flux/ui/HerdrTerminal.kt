@@ -1072,6 +1072,16 @@ internal class TerminalFeeder(
         eval("FluxTerminal.prepare(${view.width / density}, ${view.height / density}, $keepRows)")
     }
 
+    /** Scrolls the local scrollback by [lines]. Main thread. */
+    fun scrollLocal(lines: Int) {
+        eval("FluxTerminal.scroll($lines)")
+    }
+
+    /** Scrolls the local view to the newest rows, as typing does. Main thread. */
+    fun scrollToBottom() {
+        eval("FluxTerminal.scrollToBottom()")
+    }
+
     /** Sets the theme of the computer to draw default and indexed colors. Any thread. */
     fun setTheme(theme: OmarchyTheme?) {
         val json = theme?.let { terminalTheme(it).toString() }
