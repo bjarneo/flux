@@ -317,7 +317,7 @@ func (d *Daemon) herdrViewLocked() herdrView {
 	} else {
 		v.Sessions = []HerdrSession{}
 	}
-	if v.Running && d.herdrBridge {
+	if v.Enabled && ((v.Running && d.herdrBridge) || d.herdrNamed[herdrAppSession]) {
 		v.Bridge = herdrBridgeCaps
 	}
 	if !v.Enabled || v.Agents == nil {

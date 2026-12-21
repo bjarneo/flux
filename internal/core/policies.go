@@ -195,9 +195,8 @@ func (d *Daemon) herdrViewForLocked(device string) herdrView {
 	// A device sees only the bridge actions that it can use. Each one but
 	// observe writes to the terminal and needs herdr_control.
 	switch {
-	case !v.Running:
-		v.Bridge = []string{}
-	case !v.Control && len(v.Bridge) > 0:
+	case len(v.Bridge) == 0:
+	case !v.Control:
 		v.Bridge = herdrObserveCaps
 	}
 	return v

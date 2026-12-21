@@ -182,6 +182,7 @@ Live needs these items:
 
 - herdr 0.9.3 or newer for the herdr server.
 - herdr 0.9.3 or newer for the `herdr` CLI in the `PATH` of `fluxd.service`. `fluxd` runs this CLI for each live terminal.
+- For an agent of the herdr app: herdr-core with `terminal.attach`. `fluxd` attaches to the terminal through the socket of herdr-core.
 - `herdr_control = true`. See [Answer an agent](#answer-an-agent).
 - A `fluxd` and a Flux for Android that include Live.
 - A screen lock on the phone.
@@ -721,7 +722,9 @@ A terminal is an agent when its program reports its status to herdr-core, as Cla
 The other terminals are terminals.
 
 In the herdr app, you can read an agent, answer it with text and keys, get its notifications, review its changes, and close it.
-Flux cannot start agents or open terminals in the app yet, and the live terminal does not work there.
+Flux cannot start agents or open terminals in the app yet.
+On Android, the **Live** key of an agent also shows the live terminal of the herdr app through `terminal.attach`: you can type, press keys, paste, and resize the pane.
+herdr-core has no remote scroll or mouse, so a scroll or a tap in the live terminal of the herdr app does nothing yet.
 The output of an agent in the app has colors with a herdr-core that has the `ansi` option of `terminal.read`.
 With an older herdr-core, the output is plain text, and the choices of an opencode permission dialog take Keys instead of buttons.
 A terminal of the app takes text only with Enter after it.
