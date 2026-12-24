@@ -125,6 +125,33 @@ sudo flux-cli approve enable polkit-1
 The helper then approves only a polkit request of the same user that the agent runs as.
 Setup copies the vendor polkit file to `/etc/pam.d/polkit-1` when necessary.
 
+## Optional iPhone wake before sudo
+
+`sudo-phone` is a separate Linux command for an iPhone already enrolled for Flux sudo approval. It sends an ntfy reminder if that phone is offline, then waits up to 30 seconds before starting ordinary `sudo`. If the phone is already connected, it sends nothing. An alert error or a timeout falls back to ordinary `sudo`. Use plain `sudo` to skip the wait.
+
+From the Flux checkout, build the wrapper and create a randomly named topic on `ntfy.sh`:
+
+```sh
+mkdir -p "$HOME/.local/bin"
+go build -o "$HOME/.local/bin/sudo-phone" ./scripts/sudo-phone
+
+topic="flux-sudo-$(openssl rand -hex 16)"
+cfg="${XDG_CONFIG_HOME:-$HOME/.config}/flux/sudo-phone.json"
+(
+    umask 077
+    set -C
+    mkdir -p "${cfg%/*}" &&
+        printf '{"topic_url":"https://ntfy.sh/%s"}\n' "$topic" > "$cfg" &&
+        printf 'Subscribe to this topic in ntfy: %s\n' "$topic"
+)
+```
+
+The setup refuses to overwrite an existing config. Keep the topic name to yourself: anyone who knows it can read and post alerts. To use an authenticated topic instead, set `topic_url` to its full HTTPS URL and add an [ntfy access token](https://docs.ntfy.sh/publish/#access-tokens) in `token`. For a self-hosted server, enable [instant iOS notifications](https://docs.ntfy.sh/config/#ios-instant-notifications).
+
+In ntfy on the iPhone, subscribe to the topic. In Shortcuts, make **Open Flux** with one **Open App → Flux** action. Lock the phone, wait for Flux to disconnect, then run `sudo -k` followed by `~/.local/bin/sudo-phone true`. Tap the ntfy alert, unlock the iPhone if asked, and approve in Flux.
+
+The wrapper takes a command and its arguments, not `sudo` options. It does not change PAM or send command text. The notification opens Flux; it cannot approve or revive an expired request. To avoid sending the clipboard when the shortcut opens Flux, turn off **Send the clipboard when Flux opens** in Flux.
+
 ## Status, timeout, and removal
 
 ```sh
