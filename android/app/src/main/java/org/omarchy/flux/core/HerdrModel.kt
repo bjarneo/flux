@@ -109,6 +109,8 @@ data class HerdrState(
     /** The terminal-session actions of the herdr bridge, such as "observe" and "control". */
     val bridge: List<String> = emptyList(),
     val sessions: List<HerdrSessionInfo> = emptyList(),
+    /** True when the computer takes files for a prompt, see [AgentFiles]. */
+    val attach: Boolean = false,
 ) {
     /** The sessions, or only the default session when the computer reports none. */
     val sessionList: List<HerdrSessionInfo>
@@ -251,10 +253,12 @@ const val HERDR_BLOCKED = "blocked"
 /**
  * The body of a prompt to the agent in [pane]. fluxd refuses a prompt to
  * an agent that waits for a choice. With [answer], fluxd types [text] as
- * the answer to that agent instead.
+ * the answer to that agent instead. [files] are the IDs of the attached
+ * files, see [AgentFiles].
  */
-fun herdrPromptBody(pane: String, text: String, answer: Boolean): JsonObject {
-    val fields = listOf<Pair<String, Any?>>("kind" to "prompt", "pane" to pane, "text" to text) + if (answer) listOf("answer" to true) else emptyList()
+fun herdrPromptBody(pane: String, text: String, answer: Boolean, files: List<String> = emptyList()): JsonObject {
+    val fields = listOf<Pair<String, Any?>>("kind" to "prompt", "pane" to pane, "text" to text) +
+        (if (answer) listOf("answer" to true) else emptyList()) + (if (files.isNotEmpty()) listOf("files" to files) else emptyList())
     return bodyOf(*fields.toTypedArray())
 }
 
@@ -374,6 +378,7 @@ fun parseHerdrState(body: JsonObject): HerdrState? {
         usage = enabled && (body.bool("usage") ?: false),
         bridge = bridge,
         sessions = sessionObjects.map { it.second },
+        attach = control && (body.bool("attach") ?: false),
     )
 }
 

@@ -483,6 +483,40 @@ It does not accept `ctrl+c`, because that key can end the agent.
 A prompt can have up to 16 KB of text.
 `fluxd` removes control characters from a prompt, except line breaks and tabs.
 
+### Attach photos and files
+
+On Android, a prompt can have up to 10 photos and files.
+
+1. In the chat of the agent, select **+** at the start of the text field.
+2. Select **Photos** or **Files**.
+3. Select the photos or the files. Each one shows above the text field, and a ring shows its upload.
+4. Write the prompt. A prompt with a file needs no text.
+5. Select **Send**.
+
+To remove a file, select **×** on it.
+A file that did not upload has a red border. Select it to try again.
+**Send** waits until each file is on the computer.
+
+| Agent | Image | PDF | Other file |
+| --- | --- | --- | --- |
+| Claude Code | Attached | Path in the prompt | Path in the prompt |
+| Codex | Attached | Path in the prompt | Path in the prompt |
+| OpenCode | Attached | Attached | Path in the prompt |
+| agy | Attached | Path in the prompt | Path in the prompt |
+| Another agent, or an agent in the herdr app | Path in the prompt | Path in the prompt | Path in the prompt |
+
+An attached image shows as `[Image #1]` or a similar mark in the prompt of the agent.
+For a path in the prompt, the agent reads the file with its own tools.
+The paste is not tested with Codex yet.
+
+The phone makes a photo at most 2048 pixels long and removes the place and the other data of the camera from it.
+It sends each other file as it is, up to 64 MB.
+The computer keeps the files in `~/.local/share/flux/agent-files`. Only your user can read this folder.
+`fluxd` deletes a file that is older than 7 days when the next file arrives.
+The clipboard of the computer does not change.
+
+The **+** key needs **Agent control** and a `fluxd` that takes files. Flux for iPhone, Mac, and Windows does not have it.
+
 ## Start an agent
 
 With **Agent control** on, the phone can start a coding agent on the computer.
@@ -755,6 +789,7 @@ With `herdr_control = true`, it can also send the keys in the list above and pro
 It can also control the live terminal of an agent pane: type, paste text and images, click at any cell, scroll, and resize the pane to its grid.
 An image paste replaces the clipboard of the computer, also with `auto_clipboard = false`.
 A click can press each button of the agent, for example an approval.
+The phone can also send files for a prompt. `fluxd` picks the folder, cleans the file name, and never opens or runs the file.
 An agent runs commands, so a reply has the same power as a prompt that you type on the computer.
 `herdr_control` alone lets the phone run any command as your user, also when `herdr_terminals` is `false`.
 For example, the phone can start Claude Code in any folder and send a prompt that starts with `!`, which Claude Code runs as a shell command.
@@ -778,6 +813,7 @@ Unpair the devices that you do not use.
 
 `fluxd` logs each reply with the device name, the pane, and the keys.
 For a prompt and a terminal command, it logs the number of characters, not the text.
+For an attached file, it logs the number of bytes, not the name.
 It also logs each new agent, new terminal, and closed pane.
 For a live terminal, it logs the start, each press of a mouse button with its cell, and the end.
 It also logs each Enter with the number of characters typed before it, each Esc, each paste with its number of characters, and each image with its size.
@@ -893,7 +929,7 @@ The `kind` field selects the message.
 
 | Kind | Sender | Body |
 | --- | --- | --- |
-| `state` | Computer | `enabled`, `running`, `usage`, `control`, `terminals`, `bridge`, `review`, `agents`, `panes`, `workspaces`, `kinds`, and `sessions` |
+| `state` | Computer | `enabled`, `running`, `usage`, `control`, `terminals`, `attach`, `bridge`, `review`, `agents`, `panes`, `workspaces`, `kinds`, and `sessions` |
 | `output` | Computer | `pane` and `format`, then `text` and `truncated`, or `error` |
 | `sent` | Computer | `pane` and `action`. When the reply failed, also `error`, and `code` for some errors. |
 | `created` | Computer | `what`, then `pane` or `error` |
@@ -903,7 +939,9 @@ The `kind` field selects the message.
 | `usage` | Computer | `request` and `providers`, the AI agent usage of each provider |
 | `read` | Phone | `pane`, `lines` from 1 to 1000, and `format`. Zero lines means 200. |
 | `keys` | Phone | `pane` and `keys`, 1 to 8 key names. The computer answers with `sent`. |
-| `prompt` | Phone | `pane`, `text`, and `answer`. The computer answers with `sent`. |
+| `prompt` | Phone | `pane`, `text`, `answer`, and `files`, the IDs of up to 10 attached files. The computer answers with `sent`. |
+| `attach` | Phone | `pane`, `name`, and `request`, and the file as the payload. The computer answers with `attached`. |
+| `attached` | Computer | `pane` and `request`, then `file`, `name`, and `size`, or `error` |
 | `input` | Phone | `pane` of a terminal, `text`, and 0 to 8 `keys`. The computer answers with `sent`. |
 | `create` | Phone | `what` is `agent` or `terminal`, then `agent`, `cwd`, `workspace`, and the optional `herdr_session`. The computer answers with `created`. |
 | `close` | Phone | `pane`. The computer answers with `closed`. |
@@ -1060,6 +1098,23 @@ When the agent waits for a choice, the computer refuses a `prompt` with the code
 To answer a question that needs free text, the app sends the prompt with `"answer":true`.
 `fluxd` then checks that the agent still waits, changes the line breaks to spaces, types the text, and presses Enter.
 An app sends `answer` only after the user selects an action to type an answer.
+
+A file goes to the computer before the prompt that uses it:
+
+```json
+{"kind":"attach","pane":"w5:p1","name":"IMG 2041.jpg","request":3}
+{"kind":"attached","pane":"w5:p1","file":"61358854b7de33d9","name":"IMG-2041.jpg","size":184223,"request":3}
+{"kind":"prompt","pane":"w5:p1","text":"Fix this layout","files":["61358854b7de33d9"],"request":4}
+```
+
+A phone sends `attach` only when `state` has `"attach":true`.
+`fluxd` takes up to 64 MB for each file and 4 files of 1 phone at a time.
+It gives each file its own folder with a random ID, and it keeps only letters, digits, dots, dashes, and underscores in the name.
+The prompt names the ID, so a phone cannot name a path of the computer.
+For an image that the agent can attach, `fluxd` pastes the path as 1 bracketed paste and waits up to 4 seconds until the agent shows it.
+Then it sends the text with the paths of the other files, and Enter.
+A blocked agent gets no paste, and the prompt gets the code `blocked`.
+With `answer`, and for an agent in the herdr app, each file goes as its path in the text.
 
 `bridge` in `state` lists the live terminal actions that the device can use:
 

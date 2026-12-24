@@ -585,6 +585,7 @@ On Android, the notification of a blocked agent then has 1 action for each choic
 If **Agent control** is off, the notification ends with `Read only`.
 With herdr 0.9.3 or newer, it also adds **Live** to the agent screen of Flux for Android. **Live** shows the live terminal of the agent, for the herdr terminal app and for the herdr app.
 To talk to an agent, use the mic key next to **Send**. The phone changes your speech to text on the device.
+To add photos and files to a prompt on Android, select **+** in the text field. See [Attach photos and files](herdr.md#attach-photos-and-files).
 To also open herdr terminals and type commands in them, set `herdr_terminals = true`.
 See [herdr agents](herdr.md) for the replies, new agents, terminals, the live terminal, dictation, the notifications, and the access rules.
 

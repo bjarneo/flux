@@ -26,6 +26,9 @@ private const val CREATE_TIMEOUT_MS = 60_000L
 /** How long a reply waits for the answer of the computer. */
 private const val REPLY_TIMEOUT_MS = 10_000L
 
+/** How much longer a prompt waits for each attached file. The agent reads an image before fluxd sends the text. */
+private const val FILE_TIMEOUT_MS = 4_000L
+
 /** How long a usage request waits for its answer. fluxd reads the records of the Omarchy agents panel. */
 private const val USAGE_TIMEOUT_MS = 15_000L
 
@@ -125,6 +128,7 @@ object HerdrSync {
                     core.scheduler.schedule({ read(core, id, sent.pane) }, REREAD_DELAY_MS, TimeUnit.MILLISECONDS)
                 }
             }
+            "attached" -> AgentFiles.onAttached(p)
             "created", "closed" -> {
                 val done = parseHerdrDone(p.body) ?: return
                 val action = d.herdrAction
@@ -679,10 +683,11 @@ object HerdrSync {
      * Sends [text] to the agent in [pane]. The computer submits it as a
      * prompt. An agent that waits for a choice refuses a prompt, unless
      * [answer] is true: then the computer types the text as the answer.
+     * [files] are the IDs of the attached files, see [AgentFiles].
      */
-    fun sendPrompt(core: FluxCore, id: String, pane: String, text: String, answer: Boolean = false) {
+    fun sendPrompt(core: FluxCore, id: String, pane: String, text: String, answer: Boolean = false, files: List<String> = emptyList()) {
         val t = text.trim()
-        if (t.isEmpty()) return
+        if (t.isEmpty() && files.isEmpty()) return
         if (t.toByteArray(Charsets.UTF_8).size > HERDR_MAX_PROMPT) {
             core.locked {
                 val d = core.device(id) ?: return@locked
@@ -690,7 +695,7 @@ object HerdrSync {
             }
             return
         }
-        reply(core, id, pane, "prompt", herdrPromptBody(pane, t, answer))
+        reply(core, id, pane, "prompt", herdrPromptBody(pane, t, answer, files), REPLY_TIMEOUT_MS + files.size * FILE_TIMEOUT_MS)
     }
 
     /**
@@ -719,7 +724,7 @@ object HerdrSync {
      * Sends a reply to a pane. The body gets the number of the reply, which
      * a newer fluxd sends back in its answer.
      */
-    private fun reply(core: FluxCore, id: String, pane: String, action: String, body: JsonObject) {
+    private fun reply(core: FluxCore, id: String, pane: String, action: String, body: JsonObject, timeout: Long = REPLY_TIMEOUT_MS) {
         val token = core.locked {
             val d = core.device(id) ?: return@locked null
             val seq = ++replies
@@ -738,7 +743,7 @@ object HerdrSync {
                     d.herdrReply = r.copy(sending = false, error = "${d.identity.deviceName} did not answer")
                 }
             }
-        }, REPLY_TIMEOUT_MS, TimeUnit.MILLISECONDS)
+        }, timeout, TimeUnit.MILLISECONDS)
     }
 
     /** Posts and removes the notifications for [alerts]. It runs on the scheduler thread. */

@@ -207,6 +207,7 @@ object DebugDemo {
                     ),
                     kinds = listOf("claude", "codex", "opencode"),
                     bridge = listOf("observe", "control", "scroll", "mouse"),
+                    attach = true,
                 )),
                 herdrOutput = HerdrOutput(
                     pane = "w2:p1",

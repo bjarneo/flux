@@ -86,6 +86,7 @@ The [workflow controls](workflows.md) describe `[devices]`, `[[notification_rule
 | `~/.local/share/flux/certificate.pem` | Desktop identity certificate |
 | `~/.local/share/flux/privateKey.pem` | Desktop identity private key |
 | `~/.local/share/flux/devices.json` | Paired devices, pinned certificates, and [extra addresses](tailscale.md) |
+| `~/.local/share/flux/agent-files` | [Files that a phone attached](herdr.md#attach-photos-and-files) to a prompt for an agent, for 7 days |
 | `~/Documents/flux/scanned/` | Scanned text and documents by default |
 | `~/Pictures/flux/` | Camera photos by default |
 | `~/Pictures/flux/screenshots/` | Automatically received screenshots by default |

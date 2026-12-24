@@ -117,6 +117,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import org.omarchy.flux.core.AgentAsk
 import org.omarchy.flux.core.AgentChoice
+import org.omarchy.flux.core.AgentFile
+import org.omarchy.flux.core.AgentFiles
 import org.omarchy.flux.core.AgentStatus
 import org.omarchy.flux.core.AgentThread
 import org.omarchy.flux.core.Android
@@ -139,6 +141,7 @@ import org.omarchy.flux.core.ThreadLink
 import org.omarchy.flux.core.ThreadNote
 import org.omarchy.flux.core.ThreadBlock
 import org.omarchy.flux.core.agentAsk
+import org.omarchy.flux.core.agentPromptReady
 import org.omarchy.flux.core.agentThread
 import org.omarchy.flux.core.choicesOpen
 import org.omarchy.flux.core.parseDiff
@@ -1724,14 +1727,19 @@ private fun AgentDock(
     // The text of the last Send. When fluxd refuses it because the agent
     // waits for a choice, Send as answer sends the same text again.
     var lastPrompt by rememberSaveable(d.id, agent.pane) { mutableStateOf("") }
+    // The files for the next prompt, and the keys of the files that went with the last Send.
+    val files = AgentFiles.files.collectAsStateWithLifecycle().value[AgentFiles.slot(d.id, agent.pane)].orEmpty()
+    var lastFiles by remember(d.id, agent.pane) { mutableStateOf<List<AgentFile>>(emptyList()) }
     // An answer can arrive after the user starts a new draft or returns from Live.
     LaunchedEffect(reply) {
-        if (lastPrompt.isNotEmpty() && reply != null && reply.action == "prompt" && !reply.sending && reply.error == null) {
+        if ((lastPrompt.isNotEmpty() || lastFiles.isNotEmpty()) && reply != null && reply.action == "prompt" && !reply.sending && reply.error == null) {
             if (field.text == lastPrompt) {
                 field = TextFieldValue()
                 writing = false
             }
             lastPrompt = ""
+            AgentFiles.remove(d.id, agent.pane, lastFiles.map { it.key })
+            lastFiles = emptyList()
         }
     }
     // A closed link takes no answer. The dock is dim and takes no tap, and this guard stops any other path.
@@ -1817,11 +1825,14 @@ private fun AgentDock(
     val sendingPrompt = reply?.sending == true && reply.action == "prompt"
     fun sendPrompt() {
         val t = field.text
+        val attached = files
         guarded {
             lastPrompt = t
-            HerdrSync.sendPrompt(FluxCore, d.id, agent.pane, t)
+            lastFiles = attached
+            HerdrSync.sendPrompt(FluxCore, d.id, agent.pane, t, files = attached.mapNotNull { it.id })
         }
     }
+    val ready = agentPromptReady(field.text, files)
     val asking = blocked && choices.isNotEmpty() && !writing
     var focusOnWrite by remember { mutableStateOf(false) }
     Column(
@@ -1862,6 +1873,13 @@ private fun AgentDock(
                 }
             }
         }
+        if (!asking && files.isNotEmpty()) {
+            AttachedFiles(
+                files,
+                onRemove = { AgentFiles.remove(d.id, agent.pane, listOf(it.key)) },
+                onRetry = { AgentFiles.retry(FluxCore, d.id, agent.pane, it.key) },
+            )
+        }
         if (!asking) {
             DictationBar(
                 dictation,
@@ -1886,9 +1904,17 @@ private fun AgentDock(
                             else -> "Write to ${agent.agent}"
                         },
                         onExpand = { editing = true },
+                        // An older fluxd takes no file, so the composer has no attach key.
+                        attach = if (d.herdr?.attach != true) null else ({
+                            AttachKey(
+                                enabled = linked,
+                                sample = if (demo) ({ FluxCore.toast("This is a sample computer") }) else null,
+                                onPicked = { AgentFiles.add(FluxCore, d.id, agent.pane, it) },
+                            )
+                        }),
                     )
                 },
-                send = { SendKey(enabled = linked && field.text.isNotBlank(), busy = sendingPrompt, onClick = ::sendPrompt) },
+                send = { SendKey(enabled = linked && ready, busy = sendingPrompt, onClick = ::sendPrompt) },
             )
         }
         if (editing) {
@@ -1903,7 +1929,7 @@ private fun AgentDock(
                 FluxButton("Send", {
                     editing = false
                     sendPrompt()
-                }, icon = Ic.send, enabled = field.text.isNotBlank() && !sendingPrompt)
+                }, icon = Ic.send, enabled = ready && !sendingPrompt)
             }
         }
         val problem = lockError ?: voiceError ?: dictation.error ?: reply?.error
@@ -1920,7 +1946,8 @@ private fun AgentDock(
                     if (canAnswer) {
                         FluxButton("Send as answer", {
                             val t = lastPrompt
-                            guarded { HerdrSync.sendPrompt(FluxCore, d.id, agent.pane, t, answer = true) }
+                            val attached = lastFiles.mapNotNull { it.id }
+                            guarded { HerdrSync.sendPrompt(FluxCore, d.id, agent.pane, t, answer = true, files = attached) }
                         }, kind = ButtonKind.Text)
                     }
                     if (problem == dictation.error && dictation.languageError) {
@@ -2110,11 +2137,24 @@ private fun DoneRow(worked: String, onReview: (() -> Unit)?) {
     }
 }
 
-/** The composer grows to 4 lines. The large editor also has Clear. */
+/**
+ * The composer grows to 4 lines. The large editor also has Clear.
+ * [attach] draws the attach key. A text that is wider than the space
+ * between the keys takes the full width, and the keys move under it.
+ */
 @Composable
-private fun Composer(value: TextFieldValue, onChange: (TextFieldValue) -> Unit, modifier: Modifier, placeholder: String, onExpand: () -> Unit) {
+private fun Composer(
+    value: TextFieldValue,
+    onChange: (TextFieldValue) -> Unit,
+    modifier: Modifier,
+    placeholder: String,
+    onExpand: () -> Unit,
+    attach: (@Composable () -> Unit)? = null,
+) {
     val shape = RoundedCornerShape(24.dp)
     var focused by remember { mutableStateOf(false) }
+    val empty = value.text.isEmpty()
+    val broken = '\n' in value.text
     BasicTextField(
         value = value,
         onValueChange = onChange,
@@ -2124,16 +2164,46 @@ private fun Composer(value: TextFieldValue, onChange: (TextFieldValue) -> Unit, 
         maxLines = 4,
         keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
         decorationBox = { inner ->
-            Row(
-                Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(shape).background(Tn.bg).border(1.dp, if (focused) Tn.blue else Tn.dim, shape)
-                    .padding(start = 16.dp, end = if (value.text.isEmpty()) 16.dp else 2.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Box(Modifier.weight(1f).padding(vertical = 14.dp)) {
-                    if (value.text.isEmpty()) T(placeholder, Modifier.clearAndSetSemantics {}, size = 14, color = Tn.sub, maxLines = 1)
-                    inner()
+            Layout(
+                contents = listOf<@Composable () -> Unit>(
+                    { attach?.invoke() },
+                    {
+                        Box {
+                            if (empty) T(placeholder, Modifier.clearAndSetSemantics {}, size = 14, color = Tn.sub, maxLines = 1)
+                            inner()
+                        }
+                    },
+                    { if (!empty) ExpandKey(onExpand) },
+                ),
+                modifier = Modifier.fillMaxWidth().clip(shape).background(Tn.bg).border(1.dp, if (focused) Tn.blue else Tn.dim, shape),
+            ) { (start, text, end), c ->
+                val key = 48.dp.roundToPx()
+                val side = 16.dp.roundToPx()
+                val gap = 14.dp.roundToPx()
+                val w = c.maxWidth
+                val a = start.firstOrNull()?.measure(Constraints(maxWidth = key, maxHeight = key))
+                val e = end.firstOrNull()?.measure(Constraints(maxWidth = key, maxHeight = key))
+                val left = if (a != null) key else side
+                val right = if (e != null) key else side
+                val room = maxOf(w - left - right, 0)
+                val stacked = a != null && !empty && (broken || text.first().maxIntrinsicWidth(Constraints.Infinity) > room)
+                if (stacked) {
+                    val t = text.first().measure(Constraints(maxWidth = maxOf(w - 2 * side, 0)))
+                    val h = gap + t.height + key
+                    layout(w, h) {
+                        t.place(side, gap)
+                        a.place(0, h - key)
+                        e?.place(w - key, h - key)
+                    }
+                } else {
+                    val t = text.first().measure(Constraints(maxWidth = room))
+                    val h = maxOf(key, t.height + 2 * gap)
+                    layout(w, h) {
+                        t.place(left, (h - t.height) / 2)
+                        a?.place(0, h - key)
+                        e?.place(w - key, (h - e.height) / 2)
+                    }
                 }
-                if (value.text.isNotEmpty()) ExpandKey(onExpand)
             }
         },
     )

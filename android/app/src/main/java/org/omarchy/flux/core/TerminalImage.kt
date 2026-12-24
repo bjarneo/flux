@@ -39,8 +39,20 @@ fun terminalImageSize(width: Int, height: Int, max: Int = TERMINAL_IMAGE_SIDE): 
  * image that it cannot read or that is too large.
  */
 fun terminalPng(resolver: ContentResolver, uri: Uri): ByteArray {
+    val bitmap = boundedBitmap(resolver, uri)
+    try {
+        val out = ByteArrayOutputStream()
+        if (!bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)) throw IOException("the PNG encoder failed")
+        return out.toByteArray()
+    } finally {
+        bitmap.recycle()
+    }
+}
+
+/** Decodes the image at [uri] for an agent, see [terminalPng]. The long side is at most [TERMINAL_IMAGE_SIDE] pixels. */
+internal fun boundedBitmap(resolver: ContentResolver, uri: Uri): Bitmap {
     val source = ImageDecoder.createSource(resolver, uri)
-    val bitmap = ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
+    return ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
         val w = info.size.width
         val h = info.size.height
         if (w <= 0 || h <= 0 || w.toLong() * h > TERMINAL_IMAGE_MAX_SOURCE) {
@@ -49,12 +61,5 @@ fun terminalPng(resolver: ContentResolver, uri: Uri): ByteArray {
         val (tw, th) = terminalImageSize(w, h)
         if (tw != w || th != h) decoder.setTargetSize(tw, th)
         decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
-    }
-    try {
-        val out = ByteArrayOutputStream()
-        if (!bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)) throw IOException("the PNG encoder failed")
-        return out.toByteArray()
-    } finally {
-        bitmap.recycle()
     }
 }

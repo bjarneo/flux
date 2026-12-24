@@ -411,6 +411,7 @@ object FluxCore {
         d.herdrTerminal = null
         // The computer can no longer dismiss, answer, or press a button on a phone notification.
         NotificationSync.forgetDevice(id)
+        AgentFiles.forget(id)
         ComputerThemes.forget(this, id)
         val browsing = browse?.deviceId == id
         if (browsing) browse = null

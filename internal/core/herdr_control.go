@@ -118,16 +118,32 @@ func (d *Daemon) herdrKeys(dev *Device, pane string, keys []string) *proto.Packe
 // digit or Enter can select a choice. So fluxd refuses the text too, with
 // errHerdrBlocked. With answer, the phone asks to answer a question that
 // needs free text. fluxd then checks that the agent still waits, types
-// the text, and presses Enter. The log gets the length, not the text.
-func (d *Daemon) herdrPrompt(dev *Device, pane, text string, answer bool) *proto.Packet {
-	return d.herdrReply(dev, pane, "prompt", false, func(ctx context.Context) error {
+// the text, and presses Enter. The log gets the length, not the text. ids
+// are the attached files of the prompt, see herdrAttach.
+func (d *Daemon) herdrPrompt(dev *Device, pane, text string, answer bool, ids []string) *proto.Packet {
+	limit := herdrCallTimeout + time.Duration(min(len(ids), agentFilesMax))*agentAttachWait
+	return d.herdrReplyIn(limit, dev, pane, "prompt", false, func(ctx context.Context) error {
 		text = cleanPrompt(text)
 		switch {
-		case text == "":
+		case text == "" && len(ids) == 0:
 			return herdrRefusal("The text is empty")
 		case len(text) > herdrMaxPrompt:
 			return herdrRefusal(fmt.Sprintf("The text is longer than %d KB", herdrMaxPrompt>>10))
 		}
+		files, err := agentFilesOf(ids)
+		if err != nil {
+			return err
+		}
+		d.mu.Lock()
+		kind := d.herdrKindLocked(pane)
+		d.mu.Unlock()
+		// herdr-core types text only with Enter after it, so its agents get
+		// each path in the prompt. An answer to a dialog also goes as text.
+		pasted, named := splitAgentFiles(kind, files)
+		if herdrApp(pane) || answer {
+			pasted, named = nil, files
+		}
+		text = withAgentFiles(kind, text, named)
 		if herdrApp(pane) {
 			what, err := d.herdrAppPrompt(ctx, pane, text, answer)
 			if err != nil {
@@ -138,7 +154,29 @@ func (d *Daemon) herdrPrompt(dev *Device, pane, text string, answer bool) *proto
 		}
 		what := "a prompt"
 		sock, id := d.herdrAt(pane)
-		err := herdr.Prompt(ctx, sock, id, text)
+		if len(pasted) > 0 {
+			// A paste into a dialog can answer it, so fluxd checks the
+			// status first. herdr checks it only for the prompt.
+			a, err := herdr.GetAgent(ctx, sock, id)
+			if err != nil {
+				return err
+			}
+			if a.Status == herdr.StatusBlocked {
+				return errHerdrBlocked
+			}
+			if err := pasteAgentFiles(ctx, sock, id, pasted); err != nil {
+				return err
+			}
+			what = fmt.Sprintf("a prompt with %d attachments", len(pasted))
+		}
+		if text == "" {
+			if err := herdr.SendKeys(ctx, sock, id, []string{"enter"}); err != nil {
+				return err
+			}
+			d.logf("%s sent %s to the herdr agent in %s", d.nameOf(dev), what, pane)
+			return nil
+		}
+		err = herdr.Prompt(ctx, sock, id, text)
 		if herdr.Code(err) == "agent_blocked" {
 			if !answer {
 				return errHerdrBlocked
@@ -214,6 +252,11 @@ func (d *Daemon) herdrInput(dev *Device, pane, text string, keys []string) *prot
 // output of the pane old, because the agent or the shell then writes new
 // lines.
 func (d *Daemon) herdrReply(dev *Device, pane, action string, terminal bool, send func(ctx context.Context) error) *proto.Packet {
+	return d.herdrReplyIn(herdrCallTimeout, dev, pane, action, terminal, send)
+}
+
+// herdrReplyIn is herdrReply with its own time limit for send.
+func (d *Daemon) herdrReplyIn(limit time.Duration, dev *Device, pane, action string, terminal bool, send func(ctx context.Context) error) *proto.Packet {
 	reply := map[string]any{"kind": "sent", "pane": pane, "action": action}
 	d.mu.Lock()
 	enabled, control, terminals, paired := d.cfg.Herdr, d.cfg.HerdrControl, d.herdrTerminalsLocked(), dev.Paired
@@ -236,7 +279,7 @@ func (d *Daemon) herdrReply(dev *Device, pane, action string, terminal bool, sen
 	case !known:
 		reply["error"] = fmt.Sprintf("No agent runs in %s", pane)
 	default:
-		ctx, cancel := context.WithTimeout(d.ctx, herdrCallTimeout)
+		ctx, cancel := context.WithTimeout(d.ctx, limit)
 		err := send(ctx)
 		cancel()
 		if errors.Is(err, errHerdrBlocked) {

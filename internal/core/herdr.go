@@ -124,6 +124,9 @@ type herdrJobs struct {
 	// each device ID.
 	sending map[string]int
 
+	// attaching counts the files that each device ID sends now.
+	attaching map[string]int
+
 	// opening has the ID of each device whose terminal_open runs.
 	opening map[string]bool
 
@@ -352,6 +355,9 @@ func herdrStatePacket(v herdrView) *proto.Packet {
 		"terminals": v.Terminals, "usage": v.Usage, "bridge": v.Bridge, "agents": v.Agents,
 		"panes": v.Panes, "workspaces": v.Workspaces, "kinds": v.Kinds,
 		"review": v.Review, "sessions": v.Sessions,
+		// The phone can attach files to a prompt. An older fluxd has no
+		// such field, so the phone hides its attach key.
+		"attach": v.Control,
 	})
 }
 
@@ -882,6 +888,10 @@ func (d *Daemon) handleHerdr(dev *Device, l *lan.Link, p *proto.Packet) {
 		// the same number, so the phone matches a late answer.
 		Request json.RawMessage `json:"request"`
 		Path    string          `json:"path"`
+		// Name is the file name of an attach. Files are the IDs of the
+		// attached files of a prompt.
+		Name  string   `json:"name"`
+		Files []string `json:"files"`
 		// HerdrSession is the herdr session of a create without a
 		// workspace. An empty name and "default" are the default session.
 		// It is not Session, which names a terminal stream.
@@ -914,6 +924,9 @@ func (d *Daemon) handleHerdr(dev *Device, l *lan.Link, p *proto.Packet) {
 			}
 			if body.Kind == "create" {
 				kind = "created"
+			}
+			if body.Kind == "attach" {
+				kind = "attached"
 			}
 			if body.Kind == "close" {
 				kind = "closed"
@@ -959,7 +972,7 @@ func (d *Daemon) handleHerdr(dev *Device, l *lan.Link, p *proto.Packet) {
 			case "keys":
 				return d.herdrKeys(dev, body.Pane, body.Keys)
 			case "prompt":
-				return d.herdrPrompt(dev, body.Pane, body.Text, body.Answer)
+				return d.herdrPrompt(dev, body.Pane, body.Text, body.Answer, body.Files)
 			case "input":
 				return d.herdrInput(dev, body.Pane, body.Text, body.Keys)
 			}
@@ -980,6 +993,8 @@ func (d *Daemon) handleHerdr(dev *Device, l *lan.Link, p *proto.Packet) {
 				d.herdrSend(dev, l, withRequest(run(), req))
 			}()
 		}
+	case "attach":
+		d.herdrAttach(dev, l, p, req, body.Pane, body.Name)
 	case "create":
 		go func() {
 			failed := map[string]any{"kind": "created", "what": body.What, "error": "fluxd could not open the pane"}

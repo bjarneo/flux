@@ -1310,8 +1310,8 @@ func TestHerdrReplies(t *testing.T) {
 		{"no keys", d.herdrKeys(dev, "w1:p1", nil), "Send 1 to 8 keys"},
 		{"too many keys", d.herdrKeys(dev, "w1:p1", strings.Split("1 2 3 4 5 6 7 8 9", " ")), "Send 1 to 8 keys"},
 		{"not paired", d.herdrKeys(&Device{ID: "phone2"}, "w1:p1", []string{"1"}), errHerdrNotPaired},
-		{"empty text", d.herdrPrompt(dev, "w1:p1", " \x1b\x07 \n", false), "The text is empty"},
-		{"long text", d.herdrPrompt(dev, "w1:p1", strings.Repeat("x", herdrMaxPrompt+1), false), "The text is longer than 16 KB"},
+		{"empty text", d.herdrPrompt(dev, "w1:p1", " \x1b\x07 \n", false, nil), "The text is empty"},
+		{"long text", d.herdrPrompt(dev, "w1:p1", strings.Repeat("x", herdrMaxPrompt+1), false, nil), "The text is longer than 16 KB"},
 	}
 	for _, c := range refused {
 		if body := sentBody(t, c.p); body["error"] != c.want {
@@ -1330,7 +1330,7 @@ func TestHerdrReplies(t *testing.T) {
 		t.Errorf("keys calls %v", calls)
 	}
 
-	body = sentBody(t, d.herdrPrompt(dev, "w1:p1", "  Run the tests\r\nagain\x1b[A  ", false))
+	body = sentBody(t, d.herdrPrompt(dev, "w1:p1", "  Run the tests\r\nagain\x1b[A  ", false, nil))
 	if body["error"] != nil || body["action"] != "prompt" {
 		t.Errorf("prompt: %v", body)
 	}
@@ -1346,7 +1346,7 @@ func TestHerdrReplies(t *testing.T) {
 		"agent.get":    `"result":{"type":"agent_info","agent":{"pane_id":"w1:p1","agent":"claude","agent_status":"blocked"}}`,
 	}
 	f.mu.Unlock()
-	body = sentBody(t, d.herdrPrompt(dev, "w1:p1", "1 no, use git clean", false))
+	body = sentBody(t, d.herdrPrompt(dev, "w1:p1", "1 no, use git clean", false, nil))
 	if body["error"] != string(errHerdrBlocked) || body["code"] != "blocked" {
 		t.Errorf("blocked prompt: %v", body)
 	}
@@ -1355,7 +1355,7 @@ func TestHerdrReplies(t *testing.T) {
 	}
 
 	// An answer goes to a blocked agent as typed input and Enter.
-	body = sentBody(t, d.herdrPrompt(dev, "w1:p1", "Use port\n8080", true))
+	body = sentBody(t, d.herdrPrompt(dev, "w1:p1", "Use port\n8080", true, nil))
 	if body["error"] != nil || body["code"] != nil {
 		t.Errorf("answer: %v", body)
 	}
@@ -1369,7 +1369,7 @@ func TestHerdrReplies(t *testing.T) {
 	f.mu.Lock()
 	f.replies["agent.get"] = `"result":{"type":"agent_info","agent":{"pane_id":"w1:p1","agent":"claude","agent_status":"idle"}}`
 	f.mu.Unlock()
-	body = sentBody(t, d.herdrPrompt(dev, "w1:p1", "Use port 8080", true))
+	body = sentBody(t, d.herdrPrompt(dev, "w1:p1", "Use port 8080", true, nil))
 	if body["error"] != "The agent does not wait for an answer now. Send the text again." {
 		t.Errorf("answer to an agent that does not wait: %v", body)
 	}

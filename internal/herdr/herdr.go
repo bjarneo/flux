@@ -239,10 +239,12 @@ func GetSnapshot(ctx context.Context, path string) (Snapshot, error) {
 
 // The sources of a read. With SourceUnwrapped, herdr joins the rows that
 // the terminal wrapped. With SourceRows, each row of the terminal stays a
-// line.
+// line. SourceVisible is only the screen, so herdr does not scroll the
+// agent for it.
 const (
 	SourceUnwrapped = "recent_unwrapped"
 	SourceRows      = "recent"
+	SourceVisible   = "visible"
 )
 
 // ReadAgent returns up to lines rows of recent output from the agent in
@@ -388,6 +390,13 @@ func Prompt(ctx context.Context, path, pane, text string) error {
 // check for an agent.
 func SendInput(ctx context.Context, path, pane, text string, keys []string) error {
 	return Call(ctx, path, "pane.send_input", map[string]any{"pane_id": pane, "text": text, "keys": keys}, nil)
+}
+
+// SendText writes the text to the pane as it is, without a key after it.
+// The text can hold escape sequences, such as a bracketed paste. It does
+// not check for an agent.
+func SendText(ctx context.Context, path, pane, text string) error {
+	return Call(ctx, path, "pane.send_text", map[string]any{"pane_id": pane, "text": text}, nil)
 }
 
 // Call sends one request on a new connection and decodes the result into
