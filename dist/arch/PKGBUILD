@@ -17,6 +17,7 @@ optdepends=(
 	'wtype: the phone keyboard'
 	'gpu-screen-recorder: the remote desktop on the phone'
 	'wf-recorder: the extended screen on a phone or a tablet'
+	'sqlite: the threads of OpenCode on the phone'
 )
 makedepends=('go>=1.27.1' 'cmake' 'ninja' 'git')
 install=omarchy-flux.install

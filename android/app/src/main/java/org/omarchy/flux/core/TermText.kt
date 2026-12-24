@@ -980,3 +980,56 @@ fun findMenuChoices(lines: List<TermLine>): List<AgentChoice> {
     return emptyList()
 }
 
+/** A menu with a cursor. [title] is the line above the choices, or empty. */
+data class CursorMenu(val title: String, val choices: List<AgentChoice>)
+
+/** The line of a menu that the cursor is on. */
+private val cursorLine = Regex("""^(\s*[❯›>]\s+)(\S.*)$""")
+
+/** The line under a menu that tells the keys, for example "↑/↓ Navigate  enter Select" of agy or "Enter to confirm" of Claude Code. */
+private val cursorHint = Regex("""(?i)(↑\s*/?\s*↓.*\b(enter|return|↵)\b|\benter to (confirm|select)\b)""")
+
+/**
+ * Finds a menu near the end of the output whose choices have no numbers,
+ * for example the folder question of Claude Code or the quota menu of agy.
+ * A line under the menu tells the keys, so that a quote in a message is not
+ * a menu. The other choices start at the column of the text after the
+ * cursor. A dim line or a line with a deeper indent describes the choice
+ * above it. The arrows go from the cursor to a choice, and Enter selects it.
+ */
+fun findCursorMenu(lines: List<TermLine>): CursorMenu? {
+    val last = lines.indexOfLast { it.text.isNotBlank() }
+    val hint = (last downTo maxOf(0, last - MENU_SCAN_LINES)).firstOrNull { cursorHint.containsMatchIn(lines[it].text) } ?: return null
+    val end = (hint - 1 downTo 0).firstOrNull { lines[it].text.isNotBlank() } ?: return null
+    var start = end
+    while (start > 0 && lines[start - 1].text.let { t -> t.isNotBlank() && t.any { it.isLetterOrDigit() } }) start--
+    val at = (start..end).singleOrNull { cursorLine.matches(lines[it].text) } ?: return null
+    val col = cursorLine.matchEntire(lines[at].text)!!.groupValues[1].length
+    data class Row(val label: String, val detail: String, val cursor: Boolean)
+    val rows = ArrayList<Row>()
+    var top = start
+    for (i in start..end) {
+        val text = lines[i].text
+        val t = text.trim()
+        val dim = lines[i].spans.all { it.style.dim || it.text.isBlank() }
+        when {
+            i == at -> rows += Row(cursorLine.matchEntire(text)!!.groupValues[2].trim(), "", true)
+            lead(text) < col -> {
+                // The title can be directly above the choices.
+                if (i > at) return null
+                rows.clear()
+                top = i + 1
+            }
+            lead(text) > col || dim -> rows.lastOrNull()?.let { if (it.detail.isEmpty()) rows[rows.lastIndex] = it.copy(detail = t) }
+            else -> rows += Row(t, "", false)
+        }
+    }
+    val selected = rows.indexOfFirst { it.cursor }
+    if (rows.size !in 2..MENU_MAX + 1 || selected < 0) return null
+    val title = (top - 1 downTo maxOf(0, top - 4)).map { lines[it].text.trim() }.firstOrNull { t -> t.any { it.isLetter() } }.orEmpty()
+    return CursorMenu(title.replace(menuGap, " "), rows.mapIndexed { k, r ->
+        val steps = if (k < selected) List(selected - k) { "up" } else List(k - selected) { "down" }
+        AgentChoice((k + 1).toString(), r.label, r.cursor, steps + "enter", r.detail)
+    })
+}
+

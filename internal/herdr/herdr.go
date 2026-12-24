@@ -177,6 +177,16 @@ type Agent struct {
 	Cwd           string `json:"cwd"`
 	ForegroundCwd string `json:"foreground_cwd"`
 	Title         string `json:"terminal_title_stripped"`
+	// Session is the session of the agent in its own log. herdr knows it
+	// when the integration of the agent is installed.
+	Session AgentSession `json:"agent_session"`
+}
+
+// AgentSession names a session of an agent. Kind is "id" or "path", and
+// Value is the ID or the path.
+type AgentSession struct {
+	Kind  string `json:"kind"`
+	Value string `json:"value"`
 }
 
 // Created is the result of workspace.create and tab.create. RootPane is

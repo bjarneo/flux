@@ -143,7 +143,13 @@ import org.omarchy.flux.core.ThreadBlock
 import org.omarchy.flux.core.agentAsk
 import org.omarchy.flux.core.agentPromptReady
 import org.omarchy.flux.core.agentThread
+import org.omarchy.flux.core.AgentLog
+import org.omarchy.flux.core.LOG_ITEMS
+import org.omarchy.flux.core.LOG_MAX_ITEMS
+import org.omarchy.flux.core.ToolState
 import org.omarchy.flux.core.choicesOpen
+import org.omarchy.flux.core.logStep
+import org.omarchy.flux.core.sameBlock
 import org.omarchy.flux.core.parseDiff
 import org.omarchy.flux.core.terminalClosePending
 import org.omarchy.flux.core.terminalControlReady
@@ -159,6 +165,9 @@ import org.omarchy.flux.voice.rememberSpeechModels
 
 /** How often the agent screen reads the output again while the agent works. */
 private const val WORKING_REFRESH_MS = 5_000L
+
+/** How often the agent screen asks for a change of the session log while the agent works. */
+private const val LOG_REFRESH_MS = 2_000L
 
 /** The color of the status dot and of the pressed border of an agent tile. */
 @Composable
@@ -392,6 +401,17 @@ fun TiledAgentScreen(d: DeviceUi, pane: String, onBack: () -> Unit) {
             }
         }
     }
+    // The log grows while the agent works. An answer without a change is small, so this poll is faster than the read of the screen.
+    val logPoll = agent?.thread == true && status == AgentStatus.Working && !liveShown && !review
+    LaunchedEffect(d.id, pane, d.online, logPoll) {
+        if (!d.online || demo || !logPoll) return@LaunchedEffect
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (true) {
+                delay(LOG_REFRESH_MS)
+                HerdrSync.log(FluxCore, d.id, pane)
+            }
+        }
+    }
     DisposableEffect(d.id, pane) { onDispose { HerdrSync.closeOutput(FluxCore, d.id, pane) } }
 
     // A demo computer shows the sample output of each agent and a sample diff.
@@ -409,6 +429,11 @@ fun TiledAgentScreen(d: DeviceUi, pane: String, onBack: () -> Unit) {
     val texts = remember(out?.lines) { out?.lines?.map { it.text } }
     val thread = remember(texts) { texts?.let(::agentThread) }
     val ask = remember(texts) { texts?.let { agentAsk(it, ASK_LINES) } }
+    // The session log has the whole messages, so the thread shows it. The
+    // screen of the agent still gives the step, the question, and the choices.
+    // Until the first log arrives, the thread shows that it loads.
+    val log = d.agentLogs[pane]
+    val logged = !demo && agent?.thread == true && log?.failed != true
 
     val closer = rememberPaneCloser(d, pane, onBack)
     val task = agent?.let { it.title.ifEmpty { it.project.ifEmpty { pane } } } ?: pane
@@ -565,6 +590,12 @@ fun TiledAgentScreen(d: DeviceUi, pane: String, onBack: () -> Unit) {
                             ThreadList(
                                 out, thread, status, sent, pad, control,
                                 note = liveNote,
+                                log = log,
+                                logged = logged,
+                                agent = agent?.agent.orEmpty(),
+                                onOlder = if (!d.online) null else ({ l ->
+                                    HerdrSync.log(FluxCore, d.id, pane, minOf(l.limit + LOG_ITEMS, LOG_MAX_ITEMS))
+                                }),
                                 onReview = if (canReview && d.online) openReview else null,
                             )
                         }
@@ -801,9 +832,21 @@ private fun ThreadList(
     bottom: Dp,
     control: Boolean,
     note: String?,
+    log: AgentLog?,
+    logged: Boolean,
+    agent: String,
+    onOlder: ((AgentLog) -> Unit)?,
     onReview: (() -> Unit)?,
 ) {
     val scroll = rememberScrollState()
+    // The distance from the end when the user asks for older messages. They come in above, so the view keeps this distance.
+    var keep by remember { mutableStateOf<Int?>(null) }
+    LaunchedEffect(log?.loading) {
+        if (log?.loading != true) {
+            delay(KEEP_PLACE_MS)
+            keep = null
+        }
+    }
     var follow by rememberSaveable { mutableStateOf(true) }
     // Only the end of a scroll changes follow. A scroll by the user to the end follows again.
     LaunchedEffect(scroll) {
@@ -814,8 +857,9 @@ private fun ThreadList(
     // While the view follows, it stays at the end when the thread or the view changes its height.
     LaunchedEffect(scroll) {
         snapshotFlow { scroll.maxValue }.collect { end ->
+            val place = keep
             if (end < Int.MAX_VALUE && !scroll.isScrollInProgress) {
-                if (follow) scroll.scrollTo(end) else if (scroll.value >= end) follow = true
+                if (place != null) scroll.scrollTo((end - place).coerceAtLeast(0)) else if (follow) scroll.scrollTo(end) else if (scroll.value >= end) follow = true
             }
         }
     }
@@ -829,11 +873,11 @@ private fun ThreadList(
     Box(Modifier.fillMaxSize()) {
         when {
             // The thread loads in the place where it shows.
-            out == null || (out.loading && out.lines.isEmpty()) -> Box(Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 18.dp)) {
+            (if (logged) log?.blocks == null else out == null || (out.loading && out.lines.isEmpty())) -> Box(Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 18.dp)) {
                 LineSkeleton("Reading the output", lines = listOf(0.62f, 0.9f, 0.48f, 0.84f, 0.7f, 0.36f))
             }
             // The empty state scrolls when a large font size makes it taller than its place.
-            out.error != null && out.lines.isEmpty() -> EmptyState(
+            !logged && out?.error != null && out.lines.isEmpty() -> EmptyState(
                 Ic.error, "No output", out.error, Modifier.verticalScroll(rememberScrollState()).padding(top = 32.dp),
             )
             else -> Column(
@@ -841,32 +885,51 @@ private fun ThreadList(
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 note?.let { LiveNote(it) }
-                if (out.truncated) T("Older lines are cut.", size = 11, color = Tn.sub, family = Mono)
-                out.error?.let { T(it, size = 12, color = Tn.red) }
-                val blocks = thread?.blocks.orEmpty()
+                if (!logged && out?.truncated == true) T("Older lines are cut.", size = 11, color = Tn.sub, family = Mono)
+                out?.error?.let { T(it, size = 12, color = Tn.red) }
+                val blocks = if (logged) log?.blocks.orEmpty() else thread?.blocks.orEmpty()
+                if (logged && log?.earlier == true && onOlder != null) {
+                    ThreadOlder(log.loading && keep != null) {
+                        keep = scroll.maxValue - scroll.value
+                        follow = false
+                        onOlder(log)
+                    }
+                }
                 // The place of the sent answer: after its block, at the start without one, or at the end when the block left the output.
                 val at = when {
                     sent == null -> -2
                     sent.after == null -> -1
-                    else -> blocks.lastIndexOf(sent.after).let { if (it < 0) blocks.lastIndex else it }
+                    else -> blocks.indexOfLast { sameBlock(it, sent.after) }.let { if (it < 0) blocks.lastIndex else it }
                 }
-                if (blocks.isEmpty() && sent == null) T("No output yet.", size = 12, color = Tn.sub, family = Mono)
+                if (blocks.isEmpty() && sent == null) {
+                    if (logged) EmptyState(Ic.agent, "A new session", "Write to $agent to start.", Modifier.padding(top = 48.dp))
+                    else T("No output yet.", size = 12, color = Tn.sub, family = Mono)
+                }
                 if (at == -1) ThreadYou(sent!!.text, sent.meta)
                 val seen = HashMap<String, Int>()
                 blocks.forEachIndexed { i, b ->
                     when (b) {
-                        is ThreadBlock.Message -> ThreadMessage(b.text)
+                        is ThreadBlock.Message -> if (b.markdown) ThreadMarkdown(b.text) else ThreadMessage(b.text)
+                        is ThreadBlock.Steps -> {
+                            val id = "steps ${b.tools[0].id}"
+                            val open = opened[id] ?: false
+                            ThreadSteps(b, open, { toggle(id, open) }, { opened[it] ?: false }) { toggle(it, opened[it] ?: false) }
+                        }
+                        is ThreadBlock.Plan -> ThreadPlan(b, status == AgentStatus.Working)
+                        is ThreadBlock.Note -> ThreadNote(b)
                         is ThreadBlock.Tool -> {
                             val head = "${b.name}(${b.args})"
                             val n = seen.merge(head, 1, Int::plus) ?: 1
-                            val id = "$head#$n"
-                            val running = !b.failed && status == AgentStatus.Working && i == blocks.lastIndex
-                            val open = opened[id] ?: running
+                            val id = b.id.ifEmpty { "$head#$n" }
+                            val running = status == AgentStatus.Working &&
+                                (if (b.state != null) b.state == ToolState.Running else !b.failed && i == blocks.lastIndex)
+                            // A screen shows the output of a call that runs. A log has no result yet.
+                            val open = opened[id] ?: (running && b.state == null)
                             ThreadTool(b, running, open) { toggle(id, open) }
                         }
                         is ThreadBlock.Changes -> ThreadChanges(b, onReview)
-                        is ThreadBlock.Prompt -> ThreadYou(b.text, null)
-                        is ThreadBlock.Raw -> {
+                        is ThreadBlock.Prompt -> ThreadYou(b.text, null, b.files)
+                        is ThreadBlock.Raw -> if (out != null) {
                             val raw = out.lines.subList(b.from.coerceAtMost(out.lines.size), b.to.coerceAtMost(out.lines.size))
                             // The first block can be the end of a block whose start is older than the read. A long one folds,
                             // unless it is the only block, for example the output of an agent that the thread does not read.
@@ -887,9 +950,12 @@ private fun ThreadList(
                 }
             }
         }
-        if (out != null && out.lines.isNotEmpty()) JumpToLatest(scroll, follow, bottom) { follow = true }
+        if (if (logged) log?.blocks != null else out != null && out.lines.isNotEmpty()) JumpToLatest(scroll, follow, bottom) { follow = true }
     }
 }
+
+/** How long the view keeps its place after older messages arrive. The new blocks need a moment for their layout. */
+private const val KEEP_PLACE_MS = 600L
 
 /**
  * True when the agent screen offers Live: on a demo computer with a
@@ -1752,11 +1818,13 @@ private fun AgentDock(
     fun keys(vararg k: String) = guarded { HerdrSync.sendKeys(FluxCore, d.id, agent.pane, k.toList()) }
     // After an answer, the choices wait for the next output, so that a second tap does not answer the next question.
     var answered by remember(d.id, agent.pane) { mutableStateOf<HerdrOutput?>(null) }
-    val blocked = agent.status == AgentStatus.Blocked
+    // A menu with a cursor takes the place of the input, but herdr does not see that the agent waits. An example is the quota menu of agy.
+    val menu = out?.menu?.takeIf { agent.status != AgentStatus.Working && it.choices == out.choices }
+    val blocked = agent.status == AgentStatus.Blocked || menu != null
     val choices = if (blocked) out?.choices.orEmpty() else emptyList()
     fun answer(c: AgentChoice) = guarded {
         answered = out
-        onSent(SentAnswer(c.label, sentMeta(c), thread?.blocks?.lastOrNull()))
+        onSent(SentAnswer(c.label, sentMeta(c), (d.agentLogs[agent.pane]?.blocks ?: thread?.blocks)?.lastOrNull()))
         HerdrSync.sendKeys(FluxCore, d.id, agent.pane, c.keys)
     }
     // After a reply that failed, the screen reads the output again. The choices then show the question that waits now.
@@ -1853,16 +1921,22 @@ private fun AgentDock(
                     onKeys = onKeys,
                 )
                 if (asking) {
-                    if (ask != null) {
-                        Box(Modifier.padding(horizontal = 4.dp)) { AskText(ask, 16, FontWeight.SemiBold, 6.dp) }
+                    val question = ask ?: menu?.title?.takeIf { it.isNotEmpty() }?.let { AgentAsk(it, emptyList()) }
+                    if (question != null) {
+                        Box(Modifier.padding(horizontal = 4.dp)) { AskText(question, 16, FontWeight.SemiBold, 6.dp) }
                     }
                     val open = linked && choicesOpen(out, answered, reply?.sending == true)
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        choices.forEachIndexed { i, c -> AskChoice(c, primary = i == 0, enabled = open, height = 48.dp, size = 14f) { answer(c) } }
+                        // The first row of a menu is not the safe answer. It can be a purchase, so no choice gets the accent.
+                        choices.forEachIndexed { i, c -> AskChoice(c, primary = i == 0 && menu == null, enabled = open, height = 48.dp, size = 14f) { answer(c) } }
                     }
                 }
             }
-            agent.status == AgentStatus.Working -> WorkingRow(thread?.step.orEmpty(), thread?.elapsed.orEmpty(), agent.agent) { keys("esc") }
+            agent.status == AgentStatus.Working -> {
+                // The log names the command that runs. The screen often has only a general word.
+                val step = logStep(d.agentLogs[agent.pane]?.blocks.orEmpty()).ifEmpty { thread?.step.orEmpty() }
+                WorkingRow(step, thread?.elapsed.orEmpty(), agent.agent) { keys("esc") }
+            }
             agent.status == AgentStatus.Done -> DoneRow(thread?.worked.orEmpty(), onReview)
             else -> Unit
         }

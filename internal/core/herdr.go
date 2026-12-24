@@ -81,6 +81,11 @@ type HerdrAgent struct {
 	Title     string `json:"title"`
 	Project   string `json:"project"`
 	Workspace string `json:"workspace"`
+	// Thread is true when a phone can read the session log of the agent.
+	Thread bool `json:"thread,omitempty"`
+
+	// session is the ID of the session log, and dir is the project folder.
+	session, dir string
 }
 
 // HerdrTerminal is a herdr pane without an agent, as the phone sees it.
@@ -123,6 +128,9 @@ type herdrJobs struct {
 	// sending counts the keys, prompt, input, and close jobs that run for
 	// each device ID.
 	sending map[string]int
+
+	// threads counts the thread reads that run for each device ID.
+	threads map[string]int
 
 	// attaching counts the files that each device ID sends now.
 	attaching map[string]int
@@ -582,10 +590,14 @@ func herdrAgents(snap herdr.Snapshot) []HerdrAgent {
 		if status == "" {
 			status = herdr.StatusUnknown
 		}
-		out = append(out, HerdrAgent{
-			Pane: a.PaneID, Agent: a.Agent, Status: status, Title: cleanLabel(a.Title),
+		agent := HerdrAgent{
+			Pane: a.PaneID, Agent: a.Agent, Status: status, Title: agentTitle(a),
 			Project: cleanLabel(projectName(cwd)), Workspace: cleanLabel(workspaces[a.WorkspaceID].Label),
-		})
+		}
+		if id := agentSession(a); id != "" {
+			agent.Thread, agent.session, agent.dir = true, id, cwd
+		}
+		out = append(out, agent)
 	}
 	return out
 }
@@ -892,6 +904,10 @@ func (d *Daemon) handleHerdr(dev *Device, l *lan.Link, p *proto.Packet) {
 		// attached files of a prompt.
 		Name  string   `json:"name"`
 		Files []string `json:"files"`
+		// Rev is the thread that the phone has, and Limit is the most items
+		// of the answer.
+		Rev   string `json:"rev"`
+		Limit int    `json:"limit"`
 		// HerdrSession is the herdr session of a create without a
 		// workspace. An empty name and "default" are the default session.
 		// It is not Session, which names a terminal stream.
@@ -906,7 +922,7 @@ func (d *Daemon) handleHerdr(dev *Device, l *lan.Link, p *proto.Packet) {
 		v := d.herdrViewForLocked(dev.ID)
 		terminal := d.herdrTerminalLocked(body.Pane) || (body.Kind == "create" && body.What == "terminal")
 		d.mu.Unlock()
-		read := body.Kind == "read" || body.Kind == "diff"
+		read := body.Kind == "read" || body.Kind == "diff" || body.Kind == "thread"
 		// The usage of the Omarchy agents panel is a read too, so a phone
 		// gets it without herdr_control.
 		usage := body.Kind == "usage"
@@ -919,8 +935,8 @@ func (d *Daemon) handleHerdr(dev *Device, l *lan.Link, p *proto.Packet) {
 			if read {
 				kind = "output"
 			}
-			if body.Kind == "diff" {
-				kind = "diff"
+			if body.Kind == "diff" || body.Kind == "thread" {
+				kind = body.Kind
 			}
 			if body.Kind == "create" {
 				kind = "created"
@@ -993,6 +1009,8 @@ func (d *Daemon) handleHerdr(dev *Device, l *lan.Link, p *proto.Packet) {
 				d.herdrSend(dev, l, withRequest(run(), req))
 			}()
 		}
+	case "thread":
+		d.herdrThread(dev, l, req, body.Pane, body.Rev, body.Limit)
 	case "attach":
 		d.herdrAttach(dev, l, p, req, body.Pane, body.Name)
 	case "create":

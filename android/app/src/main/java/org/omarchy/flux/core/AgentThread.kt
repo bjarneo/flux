@@ -14,13 +14,15 @@ data class FileChange(val path: String, val added: Int, val removed: Int)
 
 /** One block of the thread of an agent. */
 sealed interface ThreadBlock {
-    /** Text of the agent. Its lines keep their breaks. */
-    data class Message(val text: String) : ThreadBlock
+    /** Text of the agent. Its lines keep their breaks. [markdown] is true for the source text of a session log, see [markdownParts]. */
+    data class Message(val text: String, val markdown: Boolean = false) : ThreadBlock
 
     /**
      * A tool call, for example `Bash(npm test)`: the [name] of the tool, its
      * [args], and the [result] lines under it. [failed] is true when the
-     * result starts with an error. [change] is set for a file edit.
+     * result starts with an error. [change] is set for a file edit. A
+     * session log also gives an [id] that stays the same, the [note] of the
+     * agent about the call, and the [state].
      */
     data class Tool(
         val name: String,
@@ -28,20 +30,35 @@ sealed interface ThreadBlock {
         val result: List<String>,
         val failed: Boolean = false,
         val change: FileChange? = null,
+        val id: String = "",
+        val note: String = "",
+        val state: ToolState? = null,
     ) : ThreadBlock
 
-    /** A run of 2 or more file edits, as 1 summary. */
-    data class Changes(val files: List<FileChange>) : ThreadBlock {
+    /** A run of 2 or more finished tool calls of a session log, as 1 row that opens. */
+    data class Steps(val tools: List<Tool>) : ThreadBlock
+
+    /** The last plan of the agent. */
+    data class Plan(val steps: List<PlanStep>) : ThreadBlock
+
+    /** An event of a session, for example an interrupt. [failed] is true for an error. */
+    data class Note(val text: String, val failed: Boolean = false) : ThreadBlock
+
+    /** The file edits of a run, as 1 summary. [id] is set for a session log. */
+    data class Changes(val files: List<FileChange>, val id: String = "") : ThreadBlock {
         val added: Int get() = files.sumOf { it.added }
         val removed: Int get() = files.sumOf { it.removed }
     }
 
-    /** A prompt that the user sent to the agent. */
-    data class Prompt(val text: String) : ThreadBlock
+    /** A prompt that the user sent to the agent, with the names of its [files]. */
+    data class Prompt(val text: String, val files: List<String> = emptyList()) : ThreadBlock
 
     /** Output lines that the parser does not know: the lines from [from] until [to] of the output. */
     data class Raw(val from: Int, val to: Int) : ThreadBlock
 }
+
+/** A step of a plan. A null [state] means that the step waits. */
+data class PlanStep(val text: String, val state: ToolState?)
 
 /**
  * The thread of an agent. [step] is what a working agent does now, for

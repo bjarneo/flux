@@ -136,6 +136,9 @@ type Daemon struct {
 	herdrPlaces  []HerdrWorkspace
 	herdrKinds   []string
 	herdrHistory map[string]agentHistory
+
+	// herdrThreads has the last thread of each pane. mu guards it.
+	herdrThreads map[string]herdrThreadCache
 	herdrWake    chan struct{}
 
 	// herdrSessionsDir is the folder of the named herdr sessions, or ""

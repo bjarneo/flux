@@ -121,6 +121,8 @@ data class DeviceUi(
     val agentSince: Map<String, Long> = emptyMap(),
     /** The output of the pane on the agent screen. */
     val herdrOutput: HerdrOutput? = null,
+    /** The session logs of the agents on screen, by pane. */
+    val agentLogs: Map<String, AgentLog> = emptyMap(),
     /** The last reply from the agent screen. */
     val herdrReply: HerdrReply? = null,
     /** The last new agent, new terminal, or close from this phone. */

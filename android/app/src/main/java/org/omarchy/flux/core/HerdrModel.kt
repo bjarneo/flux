@@ -57,6 +57,8 @@ data class HerdrAgent(
     val project: String = "",
     val workspace: String = "",
     val session: String = HERDR_DEFAULT_SESSION,
+    /** True when the computer can send the session log of the agent, see [AgentLog]. */
+    val thread: Boolean = false,
 )
 
 /** A herdr pane without an agent: a terminal. [title] is the terminal title, which a shell often sets to the command. */
@@ -195,8 +197,16 @@ data class HerdrOutput(
 ) {
     val text: String = lines.joinToString("\n") { it.text }
 
-    /** The choices of the dialog at the end of the output: a numbered dialog, or a menu row, see [findMenuChoices]. */
-    val choices: List<AgentChoice> by lazy { findChoices(lines.map { it.text }).ifEmpty { findMenuChoices(lines) } }
+    /** The menu at the end of the output that has a cursor and no numbers, or null. */
+    val menu: CursorMenu? by lazy { findCursorMenu(lines) }
+
+    /**
+     * The choices of the dialog at the end of the output: a numbered dialog,
+     * a menu row, see [findMenuChoices], or a menu with a cursor, see [findCursorMenu].
+     */
+    val choices: List<AgentChoice> by lazy {
+        findChoices(lines.map { it.text }).ifEmpty { findMenuChoices(lines) }.ifEmpty { menu?.choices.orEmpty() }
+    }
 }
 
 /**
@@ -315,6 +325,7 @@ private fun parseAgents(body: JsonObject, session: String): List<HerdrAgent> =
             project = o.str("project").orEmpty(),
             workspace = o.str("workspace").orEmpty(),
             session = session,
+            thread = o.bool("thread") ?: false,
         )
     }
 

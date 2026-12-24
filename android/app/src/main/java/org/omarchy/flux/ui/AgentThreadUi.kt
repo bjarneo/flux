@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -43,6 +44,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -64,18 +66,24 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.draw.rotate
@@ -91,9 +99,14 @@ import org.omarchy.flux.core.DiffFile
 import org.omarchy.flux.core.DiffLineKind
 import org.omarchy.flux.core.TermLine
 import org.omarchy.flux.core.ThreadBlock
+import org.omarchy.flux.core.MarkPart
+import org.omarchy.flux.core.ToolState
 import org.omarchy.flux.core.changeMark
+import org.omarchy.flux.core.markdownParts
+import org.omarchy.flux.core.markdownSpans
 import org.omarchy.flux.core.messageParts
 import org.omarchy.flux.core.parseTable
+import org.omarchy.flux.core.stepsText
 
 /*
  * The parts of the agent thread design: the Inbox master of an agent and
@@ -119,9 +132,11 @@ internal fun LineText(
     weight: FontWeight = FontWeight.Normal,
     family: FontFamily = FontFamily.Default,
     maxLines: Int = Int.MAX_VALUE,
+    onLayout: ((TextLayoutResult) -> Unit)? = null,
 ) {
     BasicText(
         text, modifier,
+        onTextLayout = onLayout,
         style = TextStyle(
             color = color, fontSize = size.sp, lineHeight = (size * lineHeight).sp, fontWeight = weight, fontFamily = family,
             lineHeightStyle = FullLines,
@@ -415,8 +430,12 @@ private val TABLE_CELL_PAD = PaddingValues(horizontal = 10.dp, vertical = 7.dp)
  * A table that does not parse shows its rows in mono.
  */
 @Composable
-private fun ThreadTable(text: String) {
-    val rows = remember(text) { parseTable(text) }
+private fun ThreadTable(text: String, markdown: Boolean = false) {
+    val tile = Tn.tileHi
+    val link = Tn.blue
+    val rows = remember(text, tile, link) {
+        parseTable(text)?.map { row -> row.map { if (markdown) markText(it, tile, link, 13f) else AnnotatedString(it) } }
+    }
     val frame = Modifier.clip(TileShape).background(Tn.offTile).border(1.dp, Tn.line, TileShape)
     if (rows == null) {
         Box(frame.horizontalScroll(rememberScrollState())) {
@@ -502,54 +521,226 @@ private fun MessageText(text: String, heading: Boolean) {
  */
 @Composable
 internal fun ThreadTool(b: ThreadBlock.Tool, running: Boolean, open: Boolean, onToggle: () -> Unit) {
-    val shape = RoundedCornerShape(12.dp)
+    Column(Modifier.fillMaxWidth().threadCard()) { ToolRow(b, running, open, onToggle) }
+}
+
+/** The frame of a tool call and of the other cards of the thread. */
+@Composable
+private fun Modifier.threadCard(): Modifier = clip(CardShape).background(Tn.offTile).border(1.dp, Tn.line, CardShape)
+
+private val CardShape = RoundedCornerShape(12.dp)
+
+/** The row of a tool call with its result, in [ThreadTool] and [ThreadSteps]. */
+@Composable
+private fun ToolRow(b: ThreadBlock.Tool, running: Boolean, open: Boolean, onToggle: () -> Unit) {
     val hasResult = b.result.isNotEmpty()
-    val args = b.args.ifBlank { if (open) "" else b.result.firstOrNull().orEmpty() }
-    val toggle = if (!hasResult) Modifier else Modifier
+    // A session log knows its tools, so a call without arguments shows only its name.
+    val args = b.args.ifBlank { if (open || b.state != null) "" else b.result.firstOrNull().orEmpty() }
+    // The row shows 1 line of a long command, and an open row shows all lines.
+    val more = hasResult || (b.state != null && (args.contains('\n') || args.length > TOOL_ARGS_FOLD))
+    val toggle = if (!more) Modifier else Modifier
         .clickable(onClickLabel = if (open) "Hide the result" else "Show the result", role = Role.Button, onClick = onToggle)
         .semantics { stateDescription = if (open) "Expanded" else "Collapsed" }
-    Column(
-        Modifier.fillMaxWidth().clip(shape).background(Tn.offTile).border(1.dp, Tn.line, shape),
-    ) {
-        Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).then(toggle).padding(horizontal = 12.dp, vertical = 8.dp),
-            horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-            when {
-                b.failed -> Sym(Ic.close, "Failed", tint = Tn.red, size = 16.dp)
-                running -> RingSpinner(16.dp, Modifier.semantics { contentDescription = "Running" })
-                else -> Sym(Ic.check, "Done", tint = Tn.green, size = 16.dp)
+    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).then(toggle).padding(horizontal = 12.dp, vertical = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+        when {
+            b.failed -> Sym(Ic.close, "Failed", tint = Tn.red, size = 16.dp)
+            running -> RingSpinner(16.dp, Modifier.semantics { contentDescription = "Running" })
+            // The log has no result of a call that the user stopped or that waits for an approval.
+            b.state == ToolState.Running -> Box(Modifier.size(16.dp).semantics { contentDescription = "No result" }, contentAlignment = Alignment.Center) {
+                Box(Modifier.size(8.dp).border(1.5.dp, Tn.sub, CircleShape))
             }
-            val label = buildAnnotatedString {
-                withStyle(SpanStyle(color = Tn.text, fontWeight = FontWeight.Bold)) { append(b.name) }
-                if (args.isNotEmpty()) append("  $args")
-            }
-            SelectionContainer(Modifier.weight(1f)) {
-                LineText(label, size = 12f, lineHeight = 1.45f, color = Tn.sub, family = Mono,
-                    maxLines = if (hasResult && !open) 2 else Int.MAX_VALUE)
-            }
-            if (hasResult) Sym(if (open) Ic.collapse else Ic.expand, tint = Tn.sub, size = 18.dp)
+            else -> Sym(Ic.check, "Done", tint = Tn.green, size = 16.dp)
         }
-        if (open && hasResult) {
-            // The added and removed lines of an edit have the colors of a diff.
-            val edit = b.change != null || b.name in EDIT_NAMES
-            val green = Tn.green
-            val red = Tn.red
-            val result = remember(b.result, edit, green, red) {
-                buildAnnotatedString {
-                    b.result.forEachIndexed { i, l ->
-                        if (i > 0) append("\n")
-                        when (if (edit) changeMark(l) else null) {
-                            '+' -> withStyle(SpanStyle(color = green)) { append(l) }
-                            '-' -> withStyle(SpanStyle(color = red)) { append(l) }
-                            else -> append(l)
-                        }
+        val label = buildAnnotatedString {
+            withStyle(SpanStyle(color = Tn.text, fontWeight = FontWeight.Bold)) { append(b.name) }
+            if (args.isNotEmpty()) append("  $args")
+        }
+        val lines = if (more && !open) 2 else Int.MAX_VALUE
+        SelectionContainer(Modifier.weight(1f)) {
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                if (b.note.isNotEmpty()) {
+                    // The words of the agent say more than the name of the tool.
+                    LineText(b.note, size = 13f, lineHeight = 1.4f, maxLines = lines)
+                    if (args.isNotEmpty()) LineText(args, size = 12f, lineHeight = 1.45f, color = Tn.sub, family = Mono, maxLines = if (open) lines else 1)
+                } else {
+                    LineText(label, size = 12f, lineHeight = 1.45f, color = Tn.sub, family = Mono, maxLines = lines)
+                }
+            }
+        }
+        if (more) Sym(if (open) Ic.collapse else Ic.expand, tint = Tn.sub, size = 18.dp)
+    }
+    if (open && hasResult) {
+        // The added and removed lines of an edit have the colors of a diff.
+        val edit = b.change != null || b.name in EDIT_NAMES
+        val green = Tn.green
+        val red = Tn.red
+        val result = remember(b.result, edit, green, red) {
+            buildAnnotatedString {
+                b.result.forEachIndexed { i, l ->
+                    if (i > 0) append("\n")
+                    when (if (edit) changeMark(l) else null) {
+                        '+' -> withStyle(SpanStyle(color = green)) { append(l) }
+                        '-' -> withStyle(SpanStyle(color = red)) { append(l) }
+                        else -> append(l)
                     }
                 }
             }
+        }
+        Box(Modifier.fillMaxWidth().height(1.dp).background(Tn.line))
+        SelectionContainer {
+            LineText(result, Modifier.padding(horizontal = 12.dp, vertical = 10.dp), size = 12f, lineHeight = 1.45f, color = Tn.sub, family = Mono)
+        }
+    }
+}
+
+/** Longer arguments of a tool call in a session log fold to 2 lines. */
+private const val TOOL_ARGS_FOLD = 80
+
+/**
+ * The finished tool calls between 2 messages, as 1 row that says what they
+ * did. A tap opens the calls, and a tap on a call opens its result.
+ * [opened] tells which calls are open, by ID.
+ */
+@Composable
+internal fun ThreadSteps(b: ThreadBlock.Steps, open: Boolean, onToggle: () -> Unit, opened: (String) -> Boolean, onCall: (String) -> Unit) {
+    val failed = b.tools.count { it.failed }
+    Column(Modifier.fillMaxWidth().threadCard()) {
+        Row(
+            Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                .clickable(onClickLabel = if (open) "Hide the steps" else "Show the steps", role = Role.Button, onClick = onToggle)
+                .semantics { stateDescription = if (open) "Expanded" else "Collapsed" }.padding(horizontal = 12.dp, vertical = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Sym(Ic.check, "Done", tint = Tn.green, size = 16.dp)
+            val text = buildAnnotatedString {
+                append(remember(b) { stepsText(b.tools) })
+                if (failed > 0) withStyle(SpanStyle(color = Tn.red)) { append(" · $failed failed") }
+            }
+            LineText(text, Modifier.weight(1f), size = 13f, lineHeight = 1.4f, color = Tn.sub)
+            Sym(if (open) Ic.collapse else Ic.expand, tint = Tn.sub, size = 18.dp)
+        }
+        if (open) for (t in b.tools) {
             Box(Modifier.fillMaxWidth().height(1.dp).background(Tn.line))
-            SelectionContainer {
-                LineText(result, Modifier.padding(horizontal = 12.dp, vertical = 10.dp), size = 12f, lineHeight = 1.45f, color = Tn.sub, family = Mono)
+            ToolRow(t, running = false, open = opened(t.id)) { onCall(t.id) }
+        }
+    }
+}
+
+/** The plan of the agent: its steps, with a mark for the finished steps and the current step. */
+@Composable
+internal fun ThreadPlan(b: ThreadBlock.Plan, working: Boolean) {
+    Column(Modifier.fillMaxWidth().threadCard().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            T("Plan", Modifier.weight(1f), size = 13, weight = FontWeight.SemiBold)
+            T("${b.steps.count { it.state == ToolState.Done }} of ${b.steps.size}", size = 12, color = Tn.sub, family = Mono)
+        }
+        for (s in b.steps) {
+            val name = when (s.state) {
+                ToolState.Done -> "Done"
+                ToolState.Running -> "In progress"
+                else -> "Open"
+            }
+            Row(Modifier.fillMaxWidth().semantics(mergeDescendants = true) { stateDescription = name }, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Box(Modifier.size(16.dp, 20.dp), contentAlignment = Alignment.Center) {
+                    when {
+                        s.state == ToolState.Done -> Sym(Ic.check, tint = Tn.green, size = 16.dp)
+                        s.state == ToolState.Running && working -> RingSpinner(14.dp)
+                        else -> Box(Modifier.size(10.dp).border(1.5.dp, if (s.state == ToolState.Running) Tn.blue else Tn.sub, CircleShape))
+                    }
+                }
+                LineText(s.text, Modifier.weight(1f), size = 13f, lineHeight = 1.5f, color = if (s.state == ToolState.Running) Tn.text else Tn.sub)
             }
         }
+    }
+}
+
+/** An event of the session: a line in the middle, or a red card for an error. */
+@Composable
+internal fun ThreadNote(b: ThreadBlock.Note) {
+    if (!b.failed) {
+        T(b.text, Modifier.fillMaxWidth().padding(vertical = 2.dp), size = 12, color = Tn.sub, align = TextAlign.Center)
+        return
+    }
+    Row(
+        Modifier.fillMaxWidth().clip(CardShape).background(Tn.offTile).border(1.dp, Tn.red, CardShape).padding(12.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Sym(Ic.error, "Error", tint = Tn.red, size = 18.dp)
+        SelectionContainer(Modifier.weight(1f)) { LineText(b.text, size = 13f, lineHeight = 1.4f) }
+    }
+}
+
+/** The row at the start of a thread whose session has older items. */
+@Composable
+internal fun ThreadOlder(loading: Boolean, onClick: () -> Unit) {
+    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+        if (loading) RingSpinner(18.dp, Modifier.padding(vertical = 9.dp).semantics { contentDescription = "Older messages load" })
+        else TextAction("Show older messages", onClick, size = 13)
+    }
+}
+
+// ───────────────────────── Markdown ─────────────────────────
+
+/** A message of a session log, from its Markdown source. */
+@Composable
+internal fun ThreadMarkdown(text: String) {
+    val parts = remember(text) { markdownParts(text) }
+    // The selection can go over all text of the message.
+    SelectionContainer {
+        Column(Modifier.fillMaxWidth()) {
+            parts.forEachIndexed { i, p ->
+                val before = parts.getOrNull(i - 1)
+                if (before != null) Spacer(Modifier.height(if (p is MarkPart.Item && before is MarkPart.Item) 4.dp else if (p is MarkPart.Text && p.level > 0) 14.dp else 8.dp))
+                when (p) {
+                    is MarkPart.Text -> MarkText(
+                        p.text, Modifier.fillMaxWidth().padding(horizontal = 2.dp).then(if (p.level > 0) Modifier.semantics { heading() } else Modifier),
+                        size = when (p.level) { 1 -> 18f; 2 -> 16f; 0 -> 14f; else -> 15f },
+                        weight = if (p.level > 0) FontWeight.SemiBold else FontWeight.Normal,
+                    )
+                    is MarkPart.Item -> Row(Modifier.fillMaxWidth().padding(start = 2.dp + 16.dp * p.depth, end = 2.dp)) {
+                        // The numbers line up at their points.
+                        LineText(p.marker, Modifier.widthIn(min = if (p.marker[0].isDigit()) 22.dp else 16.dp).padding(end = 6.dp), size = 14f, lineHeight = 1.5f, color = Tn.sub)
+                        MarkText(p.text, Modifier.weight(1f))
+                    }
+                    is MarkPart.Quote -> Row(Modifier.fillMaxWidth().padding(horizontal = 2.dp).height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Box(Modifier.width(3.dp).fillMaxHeight().clip(CircleShape).background(Tn.lineHi))
+                        MarkText(p.text, Modifier.weight(1f), color = Tn.sub)
+                    }
+                    is MarkPart.Code -> ThreadCode(p.text, p.language)
+                    is MarkPart.Table -> ThreadTable(p.text, markdown = true)
+                    MarkPart.Rule -> Box(Modifier.fillMaxWidth().padding(vertical = 4.dp).height(1.dp).background(Tn.line))
+                }
+            }
+        }
+    }
+}
+
+/** Text with the inline styles of Markdown. A tap on a web address opens it. */
+@Composable
+private fun MarkText(text: String, modifier: Modifier, size: Float = 14f, weight: FontWeight = FontWeight.Normal, color: Color = Tn.text) {
+    val tile = Tn.tile
+    val link = Tn.blue
+    val styled = remember(text, tile, link, size) { markText(text, tile, link, size) }
+    LineText(styled, modifier, size = size, lineHeight = if (size > 15f) 1.35f else 1.5f, weight = weight, color = color)
+}
+
+/** The [text] of a Markdown line with its styles: code on [tile], and links in the color [link]. */
+private fun markText(text: String, tile: Color, link: Color, size: Float): AnnotatedString = buildAnnotatedString {
+    for (s in markdownSpans(text)) {
+        val style = SpanStyle(
+            color = if (s.url != null) link else Color.Unspecified,
+            fontWeight = if (s.bold) FontWeight.SemiBold else null,
+            fontStyle = if (s.italic) FontStyle.Italic else null,
+            fontFamily = if (s.code) Mono else null,
+            fontSize = if (s.code) (size - 1.5f).sp else TextUnit.Unspecified,
+            background = if (s.code) tile else Color.Unspecified,
+            textDecoration = if (s.strike) TextDecoration.LineThrough else null,
+        )
+        val from = length
+        withStyle(style) { append(s.text) }
+        s.url?.let { addLink(LinkAnnotation.Url(it), from, length) }
     }
 }
 
@@ -568,7 +759,7 @@ internal fun ThreadChanges(b: ThreadBlock.Changes, onReview: (() -> Unit)?) {
             Sym(Ic.diff, tint = Tn.magenta, size = 18.dp)
             T(if (b.files.size == 1) "Changed 1 file" else "Changed ${b.files.size} files", Modifier.weight(1f), size = 13, weight = FontWeight.SemiBold)
             T("+${b.added}", size = 12, color = Tn.green, family = Mono)
-            T("−${b.removed}", size = 12, color = Tn.red, family = Mono)
+            if (b.removed > 0) T("−${b.removed}", size = 12, color = Tn.red, family = Mono)
         }
         for (f in b.files) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -581,22 +772,56 @@ internal fun ThreadChanges(b: ThreadBlock.Changes, onReview: (() -> Unit)?) {
     }
 }
 
-/** A prompt or an answer of the user: a bubble at the right, and [meta] under it when it is set. */
+/** The most lines of a prompt that show without a fold. */
+private const val PROMPT_FOLD_LINES = 12
+
+/**
+ * A prompt or an answer of the user: a bubble at the right, with the names
+ * of its [files] above it, and [meta] under it when it is set. A long
+ * prompt folds, and a tap on Show all opens it.
+ */
 @Composable
-internal fun ThreadYou(text: String, meta: String?) {
+internal fun ThreadYou(text: String, meta: String?, files: List<String> = emptyList()) {
+    var all by rememberSaveable(text) { mutableStateOf(false) }
+    var long by remember(text) { mutableStateOf(false) }
     BoxWithConstraints(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
         Column(Modifier.widthIn(max = maxWidth * 0.8f), horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            if (files.isNotEmpty()) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.End), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    for (f in files) FileChip(f)
+                }
+            }
             val shape = RoundedCornerShape(16.dp, 16.dp, 4.dp, 16.dp)
-            SelectionContainer {
+            if (text.isNotEmpty()) SelectionContainer {
                 LineText(
-                    text, Modifier.clip(shape).background(Tn.accentTile).border(1.dp, Tn.lineHi, shape).padding(horizontal = 14.dp, vertical = 8.dp),
-                    size = 14f, lineHeight = 1.4f,
+                    AnnotatedString(text), Modifier.clip(shape).background(Tn.accentTile).border(1.dp, Tn.lineHi, shape).padding(horizontal = 14.dp, vertical = 8.dp),
+                    size = 14f, lineHeight = 1.4f, maxLines = if (all) Int.MAX_VALUE else PROMPT_FOLD_LINES,
+                    onLayout = { if (it.hasVisualOverflow) long = true },
                 )
             }
+            if (long) TextAction(if (all) "Show less" else "Show all", { all = !all }, size = 12, height = 28.dp)
             if (meta != null) LineText(meta, size = 10.5f, lineHeight = MONO_LINE, color = Tn.sub, family = Mono)
         }
     }
 }
+
+/** The name of a file that the user attached to a prompt. */
+@Composable
+private fun FileChip(name: String) {
+    val shape = RoundedCornerShape(10.dp)
+    val picture = imageName.containsMatchIn(name)
+    Row(
+        Modifier.clip(shape).background(Tn.offTile).border(1.dp, Tn.line, shape).padding(horizontal = 10.dp, vertical = 6.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Sym(if (picture) Ic.image else Ic.file, tint = Tn.blue, size = 16.dp)
+        T(name, size = 12, maxLines = 1)
+    }
+}
+
+/** A name of an image, or the count of the images whose names the log does not have, such as "2 images". */
+private val imageName = Regex("""(?i)(^\d+ images?$|\.(png|jpe?g|webp|gif|heic|bmp|avif)$)""")
 
 /**
  * The line at the end of the thread of an agent that waits for the user.

@@ -174,6 +174,40 @@ object HerdrSync {
         AgentDialogs.book.onScreenOutput(d.id, out)
     }
 
+    /** Keeps the session log of the pane on screen. The core lock is held. */
+    fun onLog(d: Device, answer: LogAnswer) {
+        d.agentLogs[answer.pane] = answer.apply(d.agentLogs[answer.pane] ?: return) ?: return
+    }
+
+    /**
+     * Asks the computer for the session log of [pane] when it can send one.
+     * While a request waits, only a new [limit] sends another request. The
+     * blocks on screen stay until the answer comes.
+     */
+    fun log(core: FluxCore, id: String, pane: String, limit: Int? = null) {
+        val token = core.locked {
+            val d = core.device(id) ?: return@locked null
+            if (d.herdr?.agent(pane)?.thread != true) return@locked null
+            val old = d.agentLogs[pane]
+            if (old?.loading == true && (limit == null || limit == old.limit)) return@locked null
+            val next = (old ?: AgentLog(pane)).let { it.copy(limit = limit ?: it.limit, request = ++reads, loading = true) }
+            d.agentLogs[pane] = next
+            if (!d.send(Packet(Types.FLUX_HERDR, agentLogBody(next)))) {
+                d.agentLogs[pane] = next.copy(loading = false, failed = next.blocks == null)
+                return@locked null
+            }
+            next.request
+        } ?: return
+        core.scheduler.schedule({
+            core.locked {
+                val d = core.device(id) ?: return@locked
+                val log = d.agentLogs[pane]
+                // The screen of the agent shows in the place of a log that did not come.
+                if (log != null && log.request == token && log.loading) d.agentLogs[pane] = log.copy(loading = false, failed = log.blocks == null)
+            }
+        }, READ_TIMEOUT_MS, TimeUnit.MILLISECONDS)
+    }
+
     /**
      * Sends a read of [pane] for a dialog, with its own request number. The
      * screen of the pane does not see the answer. [register] gets the number
@@ -227,9 +261,11 @@ object HerdrSync {
 
     /**
      * Asks the computer for the recent output of [pane]. The output of the
-     * last read stays on screen until the answer comes.
+     * last read stays on screen until the answer comes. A read of the agent
+     * also asks for its session log, see [log].
      */
     fun read(core: FluxCore, id: String, pane: String, review: Boolean? = null, path: String = "") {
+        log(core, id, pane)
         val token = core.locked {
             val d = core.device(id) ?: return@locked null
             val reviewKey = key(id, pane)
@@ -269,6 +305,7 @@ object HerdrSync {
             readRequests.remove(key(id, pane))
             val d = core.device(id) ?: return@locked
             if (d.herdrOutput?.pane == pane) d.herdrOutput = null
+            d.agentLogs.remove(pane)
             if (d.herdrReply?.pane == pane) d.herdrReply = null
         }
     }

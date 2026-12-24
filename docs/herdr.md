@@ -76,7 +76,7 @@ The agent screen of Flux for Android and Flux for iOS has these parts:
 
 - The top bar shows the agent with a dot for its status, the task, and the agent, the project, and the computer. The **Changes** key opens the changes. The menu has **Refresh**, **Show keys**, and **Close the agent**.
 - A thin bar moves under the top bar while the agent works.
-- The thread shows the messages of the agent, its tool calls, the files that it changed, and your prompts. Select a tool call to show its result. Flux reads the transcripts of Claude Code, Codex, and opencode. Lines that it cannot read show as terminal lines.
+- The thread shows the messages of the agent, its tool calls, the files that it changed, and your prompts. Select a tool call to show its result. On Android, the thread of Claude Code, OpenCode, and agy comes from the session log of the agent. See [The thread from the session log](#the-thread-from-the-session-log). For another agent, Flux reads the lines on its screen. Lines that it cannot read show as terminal lines.
 - The dock at the bottom shows the question and the choices of a blocked agent, the step of a working agent with **Interrupt**, or the end of a finished turn. The text field and the mic key are under it.
 - When **Agent control** is off on the computer, the dock of Flux for Android says so and names the Access card in Flux on the computer. See [Answer an agent](#answer-an-agent).
 
@@ -85,13 +85,38 @@ The thread formats Markdown headings, bold text, fenced code, and tables with ve
 To copy one code block, tap its copy key. To copy the recent terminal text, select **Copy output** in the menu.
 In a narrow chat, the menu also holds **Changes** when **Live** takes its place.
 
-Each app also reads these parts of the transcripts:
+Each app also reads these parts of the agent screens:
 
 - Claude Code 2.1 sums up tool calls in 1 line, for example `Read 2 files, ran 3 shell commands`. The thread shows each summary as a tool call. A shell command that runs shows its description, and its result shows the command.
 - A table that the agent draws with box characters shows as a grid of cells. A wide table scrolls to the side.
 - The result of an edit shows the added lines in green and the removed lines in red. A diff that opencode shows in 2 columns shows in 1 column.
 - The task list of opencode shows as **Todos** with the count of done tasks. A file that opencode creates or deletes counts in the changed files.
 - When the read starts inside a long block, the start of the thread shows that block as **Earlier output**. Select it to show its lines.
+
+### The thread from the session log
+
+Claude Code, OpenCode, and agy keep a log of each session on the computer.
+`fluxd` reads the end of this log, and Flux for Android shows it as the thread.
+The log has the whole text of each message, and the screen has only the lines that fit.
+So the thread shows no banner, no input line, and no line that the screen cuts.
+
+- A message shows its headings, lists, tables, code, and links. A tap on a web link opens it.
+- A prompt shows the names of its photos and files. A prompt with more than 12 lines folds. To see all of it, select **Show all**.
+- 2 or more finished tool calls in a row show as 1 line, for example `Ran 3 commands, read 2 files`. Select the line to show the calls. Select a call to show its result.
+- A tool call that runs shows a ring. The files that the agent edits show with their added and removed lines.
+- The last plan of the agent shows its steps, with a mark for each finished step.
+- An interrupt, a summary of the conversation, and an error show at their place in the thread.
+- The thread starts with the last 120 items. To load 120 more, up to 600, select **Show older messages** at its start.
+
+The question of a blocked agent and its choices still come from the screen.
+The dock of a working agent shows the step of its plan or the command that runs.
+The choices also show for a menu without numbers, for example the quota menu of agy.
+
+The thread needs the session ID that the herdr integration of the agent reports.
+To read an OpenCode session, `fluxd` runs the `sqlite3` command, which opens the database of OpenCode read-only.
+Without the session ID, the log, or the command, the thread shows the lines of the screen, as in earlier versions.
+Codex and the agents of the herdr app also show the lines of the screen.
+Flux for iPhone, Mac, and Windows does not read the session log.
 
 Flux for macOS opens the chat of an agent in the detail column of its window, next to the list of chats. The window toolbar shows the agent with a dot for its status, the task, the agent, the project, and the computer. It also has **Changes**, **Keys**, the copy button, and the refresh button. See [Use a Mac](#use-a-mac).
 
@@ -784,6 +809,9 @@ A herdr session named `herdr-app` is not followed, because the herdr app uses th
 ## Access and privacy
 
 The phone can read the agent list and the recent output of an agent pane.
+It can also read the end of the session log of an agent that runs in a pane: up to 600 prompts, messages, and tool calls with a part of each result.
+This can include text that is no longer on the screen of the agent.
+`fluxd` finds the log with the session ID from herdr, so a phone cannot ask for another session or for a file.
 `fluxd` also lets a paired device watch the live terminal of an agent pane, with no input. Flux for Android does not use this.
 With `herdr_control = true`, it can also send the keys in the list above and prompts to an agent, start agents, and close agent panes.
 It can also control the live terminal of an agent pane: type, paste text and images, click at any cell, scroll, and resize the pane to its grid.
@@ -861,6 +889,7 @@ When the phone opens the agent list, `fluxd` tries at once.
 - A read that comes during the herdr calls with another line count or format also gets a new read. That read uses the line count and the format of the newest read.
 - A read, a reply, or a close for a pane that `fluxd` does not know gets its error at once.
 - Up to 4 keys, prompt, input, and close requests run at a time for each device. A 5th request gets the error `fluxd is busy with earlier replies from this device. Try again.`
+- Up to 2 reads of a session log run at a time for each device. `fluxd` reads the log again only after the log changes.
 - `fluxd` keeps the plain history of an idle agent for 3 seconds, so a new read in that time does not make herdr scroll the agent again. A new status of the agent, a reply to it, and a new agent in the pane end this time.
 - One start of an agent or a terminal runs at a time for each device.
 - One open of a live terminal runs at a time for each device. A second open gets the error `fluxd already opens a terminal for this device. Try again.` and `"retry": true`.
@@ -940,6 +969,7 @@ The `kind` field selects the message.
 | `read` | Phone | `pane`, `lines` from 1 to 1000, and `format`. Zero lines means 200. |
 | `keys` | Phone | `pane` and `keys`, 1 to 8 key names. The computer answers with `sent`. |
 | `prompt` | Phone | `pane`, `text`, `answer`, and `files`, the IDs of up to 10 attached files. The computer answers with `sent`. |
+| `thread` | Phone | `pane`, `rev`, `limit`, and `request`. The computer answers with a `thread` that has `pane`, `rev`, `items`, `more`, and `request`. |
 | `attach` | Phone | `pane`, `name`, and `request`, and the file as the payload. The computer answers with `attached`. |
 | `attached` | Computer | `pane` and `request`, then `file`, `name`, and `size`, or `error` |
 | `input` | Phone | `pane` of a terminal, `text`, and 0 to 8 `keys`. The computer answers with `sent`. |
@@ -1102,10 +1132,25 @@ An app sends `answer` only after the user selects an action to type an answer.
 A file goes to the computer before the prompt that uses it:
 
 ```json
+{"kind":"thread","pane":"w5:p1","rev":"","limit":120,"request":2}
+{"kind":"thread","pane":"w5:p1","rev":"66d6473e0c866c2c-false","more":false,"request":2,"items":[{"kind":"prompt","id":"u1","text":"Run the tests"},{"kind":"tool","id":"t1","name":"Bash","input":"npm test","state":"running"}]}
 {"kind":"attach","pane":"w5:p1","name":"IMG 2041.jpg","request":3}
 {"kind":"attached","pane":"w5:p1","file":"61358854b7de33d9","name":"IMG-2041.jpg","size":184223,"request":3}
 {"kind":"prompt","pane":"w5:p1","text":"Fix this layout","files":["61358854b7de33d9"],"request":4}
 ```
+
+A phone sends `thread` only for an agent that has `"thread":true` in the `state`.
+The `limit` is 120 items without a value, and 600 items at most. An answer has up to 512 KB of items.
+When the log still has the `rev` of the request, the answer has `"same":true` and no items.
+When `fluxd` cannot read the log, the answer has an `error` and `"code":"none"`, and the phone shows the screen of the agent.
+Each item has a `kind`:
+
+| Kind | Fields |
+| --- | --- |
+| `prompt` | `id`, `text`, and `files` with the names of the attached files |
+| `text` | `id` and `text` in Markdown |
+| `tool` | `id`, `name`, `input`, `note` with the words of the agent, `result`, and `state`: `running`, `done`, or `failed`. An edit has `path`, `added`, and `removed`. |
+| `note` | `id` and `text` of an event. The `state` is `failed` for an error. |
 
 A phone sends `attach` only when `state` has `"attach":true`.
 `fluxd` takes up to 64 MB for each file and 4 files of 1 phone at a time.
@@ -1194,6 +1239,7 @@ It also has `cli` with the `path`, the `version`, and the `error` of the version
 
 | Problem | Next step |
 | --- | --- |
+| A thread shows the banner or the input line of the agent | Flux reads the screen, because it has no session log. Run `herdr agent list` and check that the agent has an `agent_session`. Without it, run `herdr integration install` for the agent and start the agent again. For OpenCode, also check that the `sqlite3` command is installed. |
 | The **Terminals** entry is missing in the menu of a computer chat | Set `herdr_control = true` and `herdr_terminals = true`, and update `fluxd` and Flux for Android. The entry shows only when the computer sends `flux.herdr` and allows terminals. |
 | An agent shows in the Herdr app and not on the phone | Pick `herdr-app` in the session picker. Then run `flux-cli doctor` and read the herdr-core line. See [Use the herdr app](#use-the-herdr-app). |
 | A notification has no action and ends with `Read only` | **Agent control** is off on that computer. Turn it on with the Access card in Flux on the computer. |

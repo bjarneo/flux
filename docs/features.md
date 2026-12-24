@@ -570,6 +570,8 @@ When [herdr](https://herdr.dev) runs on the computer, each agent has a chat in *
 The phone shows the status and the colored output of each coding agent, and posts a notification when an agent needs input or finishes.
 **Chats** also shows an **AI usage** row for each computer, with the limits and the tokens of the AI agents that the Omarchy Agents widget tracks. See [AI usage](herdr.md#usage).
 
+On Android, the thread of Claude Code, OpenCode, and agy comes from the session log of the agent, so it shows whole messages with their lists, tables, code, and links. See [The thread from the session log](herdr.md#the-thread-from-the-session-log).
+
 To answer agents from the phone, turn on **Agent control**.
 In the Flux window, open the **Phone** page, find the **Access** card, and select **Turn on** under **Agent control**.
 Confirm the question that follows.

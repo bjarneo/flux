@@ -369,15 +369,20 @@ object FluxCore {
 
     /**
      * Handles 1 packet on the read thread of the link. Only the current link
-     * of a device counts. The output of a herdr pane can have 1000 lines, so
-     * its parse runs before the core lock, and only for a paired device.
+     * of a device counts. The output of a herdr pane can have 1000 lines, and
+     * a session log can have 512 KB, so their parse runs before the core lock, and only for a paired device.
      */
     private fun receive(d: Device, link: Link, p: Packet) {
         val paired = synchronized(lock) { d.link === link && d.paired }
         val output = herdrOutputOf(paired, p)
+        val log = agentLogOf(paired, p)
         locked {
             if (d.link !== link) return@locked
-            if (output != null && d.paired) HerdrSync.onOutput(d, output) else dispatch(d, p)
+            when {
+                output != null && d.paired -> HerdrSync.onOutput(d, output)
+                log != null && d.paired -> HerdrSync.onLog(d, log)
+                else -> dispatch(d, p)
+            }
         }
     }
 
@@ -388,6 +393,8 @@ object FluxCore {
             // session would otherwise wait for a terminal_closed that can
             // no longer arrive, so a reconnect could never open a stream.
             if (!terminalSurvivesLinkChange(link, null)) d.herdrTerminal = null
+            // The answer of a request that the link lost never comes.
+            d.agentLogs.replaceAll { _, log -> log.copy(loading = false) }
             d.link = null
             d.lastSeen = System.currentTimeMillis()
             d.dropPairing()
@@ -406,6 +413,7 @@ object FluxCore {
         val id = d.id
         val name = d.identity.deviceName
         d.herdrOutput = null
+        d.agentLogs.clear()
         d.herdrReply = null
         d.herdrAction = null
         d.herdrTerminal = null

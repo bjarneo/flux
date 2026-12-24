@@ -67,6 +67,11 @@ class Device(private val core: FluxCore, var identity: Identity) {
     var herdr: HerdrState? = null
     /** The output of the pane on the agent screen, or null when no agent screen is open. */
     var herdrOutput: HerdrOutput? = null
+    /**
+     * The session logs of the agents on screen, by pane. While 1 agent
+     * screen replaces another, both are open for a moment.
+     */
+    val agentLogs = HashMap<String, AgentLog>()
     /** The last reply to an agent from the agent screen, or null when none is open. */
     var herdrReply: HerdrReply? = null
     /** The last new agent, new terminal, or close from this phone. */
@@ -151,6 +156,7 @@ class Device(private val core: FluxCore, var identity: Identity) {
         herdr = herdr,
         agentSince = herdrSince,
         herdrOutput = herdrOutput,
+        agentLogs = agentLogs.toMap(),
         herdrReply = herdrReply,
         herdrAction = herdrAction,
         herdrTerminal = herdrTerminal,
