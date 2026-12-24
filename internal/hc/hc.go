@@ -114,6 +114,8 @@ type Terminal struct {
 	State      string            `json:"state"`
 	Cwd        string            `json:"cwd"`
 	Title      string            `json:"title"`
+	Cols       int               `json:"cols"`
+	Rows       int               `json:"rows"`
 	Labels     map[string]string `json:"labels"`
 	Status     *Status           `json:"status"`
 	Foreground *Foreground       `json:"foreground"`

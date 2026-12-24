@@ -33,6 +33,16 @@ enum class AgentStatus(val wire: String) {
 /** The name of the default herdr session on the wire. */
 const val HERDR_DEFAULT_SESSION = "default"
 
+/** The name of the herdr app session on the wire. */
+const val HERDR_APP_SESSION = "herdr-app"
+
+/**
+ * True when the pane belongs to the herdr app, which runs its terminals in
+ * herdr-core and not in the herdr server. Its panes have the session name
+ * before their address, such as herdr-app/t4 or herdr-app/yoga/t1.
+ */
+internal fun herdrAppPane(pane: String): Boolean = pane.startsWith("$HERDR_APP_SESSION/")
+
 /**
  * One coding agent in a herdr pane on a computer. [pane] is the herdr pane
  * ID, for example w5:p1. In a named session, fluxd puts the session name

@@ -29,6 +29,7 @@ import (
 	"unicode/utf8"
 
 	"flux/internal/desktop"
+	"flux/internal/hc"
 	"flux/internal/herdr"
 	"flux/internal/lan"
 	"flux/internal/proto"
@@ -62,6 +63,7 @@ const (
 	errHerdrOpenLate = "fluxd could not open the terminal in time. Try again."
 	errHerdrStreams  = "fluxd already streams a terminal to this device"
 	errHerdrNoBridge = "The live terminal needs herdr " + herdr.MinBridgeVersion + " or newer on this computer."
+	errHerdrAppCore  = "The herdr app is not reachable on this computer"
 )
 
 // herdrOpenFailed returns the terminal_opened answer with an error. A
@@ -75,6 +77,22 @@ func herdrOpenFailed(pane, mode, err string) *proto.Packet {
 	return proto.New(proto.TypeFluxHerdr, body)
 }
 
+// herdrTermSession is one live stream of a terminal that the phone
+// watches or controls. The herdr CLI bridge and herdr-core both provide
+// it, so the phone protocol is the same for the herdr terminal app and
+// the herdr app.
+type herdrTermSession interface {
+	Frames() <-chan herdr.Frame
+	Wait() (string, error)
+	Stderr() string
+	SendInput(text string) error
+	SendScroll(direction string, lines, column, row int) error
+	SendMouse(action, button string, column, row int) error
+	Resize(cols, rows int) error
+	Close() error
+	Exited() <-chan struct{}
+}
+
 // herdrTerminal is one open terminal-session bridge for one phone.
 type herdrTerminal struct {
 	id      string
@@ -85,7 +103,7 @@ type herdrTerminal struct {
 	mode    string
 	width   int
 	height  int
-	session *herdr.Session
+	session herdrTermSession
 	cancel  context.CancelFunc
 	release json.Number
 	stop    string
@@ -233,33 +251,71 @@ func (d *Daemon) herdrTerminalOpen(dev *Device, l *lan.Link, req json.Number, pa
 	}
 	if width == 0 {
 		lctx, lcancel := context.WithTimeout(d.ctx, min(herdrCallTimeout, time.Until(deadline)))
-		sock, id := d.herdrAt(pane)
-		layout, err := herdr.GetLayout(lctx, sock, id)
-		lcancel()
-		if err != nil {
-			d.logf("%s: pane.layout of %s: %v", d.nameOf(dev), pane, err)
-			fail("fluxd could not read the size of the pane")
-			return
+		if herdrApp(pane) {
+			term, err := hc.Get(lctx, d.hcPath, herdrAppAddress(pane))
+			lcancel()
+			if err != nil {
+				d.logf("%s: terminal.get of %s: %v", d.nameOf(dev), pane, err)
+				fail("fluxd could not read the size of the pane")
+				return
+			}
+			width, height = term.Cols, term.Rows
+		} else {
+			sock, id := d.herdrAt(pane)
+			layout, err := herdr.GetLayout(lctx, sock, id)
+			lcancel()
+			if err != nil {
+				d.logf("%s: pane.layout of %s: %v", d.nameOf(dev), pane, err)
+				fail("fluxd could not read the size of the pane")
+				return
+			}
+			width, height = layout.Width, layout.Height
 		}
-		width, height = layout.Width, layout.Height
 	}
 	wait := time.Until(deadline)
 	if wait <= 0 {
 		fail(errHerdrOpenLate)
 		return
 	}
-	ctx, cancel := context.WithCancel(d.ctx)
-	sock, id := d.herdrAt(pane)
-	session, err := herdr.OpenSession(ctx, herdr.SessionConfig{
-		Path: d.herdrBinName(), Socket: sock, Target: id,
-		Cols: width, Rows: height, Control: mode == "control",
-		OpenTimeout: wait,
-	})
-	if err != nil {
-		cancel()
-		d.logf("%s: terminal session of %s: %v", d.nameOf(dev), pane, err)
-		fail("fluxd could not open the terminal of that pane")
+	if width < 1 || height < 1 {
+		fail("fluxd could not read the size of the pane")
 		return
+	}
+	ctx, cancel := context.WithCancel(d.ctx)
+	var session herdrTermSession
+	if herdrApp(pane) {
+		octx, ocancel := context.WithTimeout(ctx, wait)
+		attach, err := hc.OpenAttach(octx, hc.AttachConfig{
+			Path: d.hcPath, Terminal: herdrAppAddress(pane),
+			Cols: width, Rows: height, History: herdrAppHistoryLines,
+			Observe: mode != "control", ResizeNotifications: mode != "control",
+		})
+		ocancel()
+		if err != nil {
+			cancel()
+			d.logf("%s: terminal attach of %s: %v", d.nameOf(dev), pane, err)
+			if hc.Kind(err) == "not_found" || hc.Kind(err) == "finished" {
+				fail("fluxd does not know that pane")
+			} else {
+				fail("fluxd could not open the terminal of that pane")
+			}
+			return
+		}
+		session = newHerdrAppTerminal(ctx, attach)
+	} else {
+		sock, id := d.herdrAt(pane)
+		s, err := herdr.OpenSession(ctx, herdr.SessionConfig{
+			Path: d.herdrBinName(), Socket: sock, Target: id,
+			Cols: width, Rows: height, Control: mode == "control",
+			OpenTimeout: wait,
+		})
+		if err != nil {
+			cancel()
+			d.logf("%s: terminal session of %s: %v", d.nameOf(dev), pane, err)
+			fail("fluxd could not open the terminal of that pane")
+			return
+		}
+		session = s
 	}
 	t := &herdrTerminal{dev: dev, link: l, pane: pane, mode: mode,
 		width: width, height: height, session: session, cancel: cancel}
@@ -317,9 +373,9 @@ func (d *Daemon) herdrTerminalErrorLocked(dev *Device, pane, mode string, skip *
 		return "this device is not paired"
 	case mode != "observe" && mode != "control":
 		return "fluxd does not know that terminal mode"
-	case herdrApp(pane):
-		return errHerdrAppTerminal
-	case !d.herdrBridge:
+	case herdrApp(pane) && !d.herdrNamed[herdrAppSession]:
+		return errHerdrAppCore
+	case !herdrApp(pane) && !d.herdrBridge:
 		return errHerdrNoBridge
 	// A pane without an agent needs herdr_terminals in each mode. A pane
 	// that the device cannot see gets the same answer as an unknown pane,

@@ -8,11 +8,11 @@ package core
 // terminal on another machine. herdrSplit cuts at the first slash, so
 // the address stays whole.
 //
-// herdr-core knows no workspaces, layouts, or agent kinds, and it has no
-// live terminal stream that the phone speaks. Its screens have colors only
-// with the ansi option of terminal.read, which an older herdr-core lacks. The phone can see the
-// agents and terminals, read them, answer them, and close them. It cannot
-// start agents or open the live terminal there.
+// herdr-core knows no workspaces, layouts, or agent kinds. Its screens have
+// colors only with the ansi option of terminal.read, which an older
+// herdr-core lacks. The phone can see the agents and terminals, read them,
+// answer them, close them, and open the live terminal of a terminal there.
+// It cannot start agents or open terminals there yet.
 
 import (
 	"context"
@@ -30,9 +30,6 @@ const herdrAppSession = "herdr-app"
 
 // errHerdrAppCreate is the answer to a start in the herdr app.
 const errHerdrAppCreate = "Flux cannot start agents or open terminals in the herdr app yet"
-
-// errHerdrAppTerminal is the answer to a live terminal in the herdr app.
-const errHerdrAppTerminal = "the live terminal does not work with the herdr app yet"
 
 // herdrAppHistoryTimeout limits the history part of a read. The read of
 // the screen alone then has the rest of herdrReadTimeout.
@@ -190,11 +187,18 @@ func herdrAppAddress(id string) string {
 // removes the sidebar of opencode, as readAgentOutput does.
 func (d *Daemon) readHerdrApp(ctx context.Context, pane string, lines int, ansi bool) (string, bool, error) {
 	addr := herdrAppAddress(pane)
+	// While the phone controls the pane, a history read would make
+	// herdr-core scroll the terminal of the phone, so only the screen is
+	// read, as herdr does for the herdr terminal app.
+	ask := lines
+	if d.herdrControlled(pane) {
+		ask = 0
+	}
 	// herdr-core collects the history of a terminal on another machine
 	// there, which a slow machine does not finish in time. The screen
 	// alone comes fast, so a failed history read falls back to it.
 	hctx, cancel := context.WithTimeout(ctx, herdrAppHistoryTimeout)
-	r, err := hc.ReadTerminal(hctx, d.hcPath, addr, lines)
+	r, err := hc.ReadTerminal(hctx, d.hcPath, addr, ask)
 	cancel()
 	if err != nil && ctx.Err() == nil && hc.Kind(err) != "not_found" && hc.Kind(err) != "finished" {
 		r, err = hc.ReadTerminal(ctx, d.hcPath, addr, 0)

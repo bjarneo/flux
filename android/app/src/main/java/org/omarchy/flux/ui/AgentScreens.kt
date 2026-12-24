@@ -133,6 +133,7 @@ import org.omarchy.flux.core.HerdrState
 import org.omarchy.flux.core.HerdrSync
 import org.omarchy.flux.core.HerdrTerminal
 import org.omarchy.flux.core.HerdrTerminalSession
+import org.omarchy.flux.core.herdrAppPane
 import org.omarchy.flux.core.LinkNote
 import org.omarchy.flux.core.ThreadLink
 import org.omarchy.flux.core.ThreadNote
@@ -1441,10 +1442,17 @@ private fun LiveTerminalView(
         input.imageReady = inputReady && d.herdr?.terminalImage == true
         fun send(action: (HerdrTerminalSession) -> Boolean): Boolean =
             terminalControlReady(current, t.drawn, t.authorized, t.active) && guardedInput(action)
-        input.onText = { text -> send { s -> HerdrSync.terminalInput(FluxCore, d.id, s.session, text) } }
-        input.onKey = { key -> send { s -> HerdrSync.terminalInputKey(FluxCore, d.id, s.session, key) } }
-        input.onPaste = { text -> send { s -> HerdrSync.terminalPaste(FluxCore, d.id, s.session, text) } }
-        input.onImage = { uri, release -> send { s -> HerdrSync.terminalPasteImage(FluxCore, d.id, s.session, uri, release) } }
+        // Typing in a herdr app terminal scrolls back to the newest rows, as a
+        // terminal does. The herdr server bridge scrolls the pane itself.
+        fun sendAndFollow(action: (HerdrTerminalSession) -> Boolean): Boolean {
+            val sent = send(action)
+            if (sent && herdrAppPane(pane)) t.feeder.scrollToBottom()
+            return sent
+        }
+        input.onText = { text -> sendAndFollow { s -> HerdrSync.terminalInput(FluxCore, d.id, s.session, text) } }
+        input.onKey = { key -> sendAndFollow { s -> HerdrSync.terminalInputKey(FluxCore, d.id, s.session, key) } }
+        input.onPaste = { text -> sendAndFollow { s -> HerdrSync.terminalPaste(FluxCore, d.id, s.session, text) } }
+        input.onImage = { uri, release -> sendAndFollow { s -> HerdrSync.terminalPasteImage(FluxCore, d.id, s.session, uri, release) } }
     }
     DisposableEffect(Unit) {
         onDispose {
@@ -1480,6 +1488,10 @@ private fun LiveTerminalView(
             onGrid = { cols, rows -> t.grid(cols to rows) },
             onDrawn = { id -> if (current?.session == id) t.drawn = id },
             onWheel = { column, row, direction ->
+                // The herdr app has no remote scroll, so the phone scrolls its
+                // own scrollback. When the program reports the mouse, the
+                // page skips this and fluxd sends the wheel to the program.
+                if (herdrAppPane(pane)) t.feeder.scrollLocal(if (direction == "up") -1 else 1)
                 guardedInput { s ->
                     HerdrSync.terminalScroll(FluxCore, d.id, s.session, direction, column, row)
                     true
