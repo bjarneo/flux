@@ -166,7 +166,7 @@ private struct ChatsHeader: View {
                 }
             }
             Spacer(minLength: 8)
-            if !model.paired.isEmpty {
+            if model.paired.contains(where: \.isFlux) {
                 Button(action: startAgent) {
                     Image(systemName: "plus")
                         .font(.system(size: 14, weight: .semibold))

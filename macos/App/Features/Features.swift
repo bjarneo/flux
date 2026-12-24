@@ -10,7 +10,7 @@ enum PluginRegistry {
         [
             PingPlugin(),
             SharePlugin(),
-            ClipboardPlugin(),
+            ClipboardPlugin(images: true),
             CaptureWatchPlugin(),
             MprisPlugin(),
             RunCommandPlugin(),

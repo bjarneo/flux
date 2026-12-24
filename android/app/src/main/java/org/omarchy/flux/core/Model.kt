@@ -159,6 +159,7 @@ data class DeviceUi(
     val outputs: AudioOutputs? = null,
     /** True when the computer can play its audio on this phone. */
     val speakerSupported: Boolean = false,
+    val clipboardOnly: Boolean = false,
 )
 
 /** A snapshot of the whole app for the UI. */

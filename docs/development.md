@@ -331,6 +331,33 @@ make test-macos macos
 The tests cover packets, certificates, the verification key, and the wire formats and logic of each feature.
 See [Flux for macOS](macos.md#test-against-a-computer-on-the-same-mac) to test the app against a local `fluxd`.
 
+### Check all three clipboard links
+
+On a Mac with the Android and Swift build tools, run the interoperability test from the repository root.
+
+```sh
+scripts/test-direct-clipboard.sh
+```
+
+The Android JVM and FluxKit tests use loopback discovery, fresh certificates and a private Mac pasteboard.
+They compare the pairing key, exchange Unicode text and a PNG in both directions, and unpair.
+The individual test suites skip this joint test when run separately. It does not exercise Android clipboard permissions or the system tile.
+
+For the device check, use updated Android and Mac builds and the current Omarchy daemon. Pair each device with both others and enable clipboard sync on each endpoint.
+Use distinct, non-sensitive text and a small PNG for each direction. Paste on each receiver and check that the sender does not receive its own copy.
+
+| Offline device | Check both text and images |
+| --- | --- |
+| Omarchy | Mac to Android, then Android to Mac |
+| Mac | Omarchy to Android, then Android to Omarchy |
+| Android | Omarchy to Mac, then Mac to Omarchy |
+| None | Copy once on each device and check both other devices |
+
+On Android, test a foreground copy and the **Send clipboard** tile from another app.
+For a single destination, use **Send** in the chat. Disable sync on the receiver and verify that neither format changes its clipboard.
+Re-enable sync, restart both apps and repeat without pairing again. Unpair the Mac and phone, then verify that their Omarchy links still work.
+The Swift tests use private pasteboards and loopback TLS. The Android JVM tests cover the restricted capabilities, image offers, and pinned payload connection.
+
 ## iOS checks
 
 ```sh

@@ -84,7 +84,7 @@ class ShareActivity : ComponentActivity() {
         }
         setContent {
             val state by FluxCore.state.collectAsStateWithLifecycle()
-            val targets = if (state.enabled) state.devices.filter { it.paired } else emptyList()
+            val targets = if (state.enabled) state.devices.filter { it.paired && !it.clipboardOnly } else emptyList()
             // The names of the files, so that the user sees what goes to the computer.
             var names by remember { mutableStateOf(emptyList<String>()) }
             LaunchedEffect(Unit) { names = withContext(Dispatchers.IO) { uris.map(::displayName) } }

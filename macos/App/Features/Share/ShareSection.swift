@@ -161,7 +161,7 @@ struct ClipboardSection: View {
             DashboardCard("Clipboard", systemImage: "doc.on.clipboard", tint: .teal) {
                 SwitchRow(
                     title: "Sync clipboard",
-                    subtitle: "Text that you copy goes to your connected computers, and text that they copy comes here.",
+                    subtitle: "Sync text and images with connected devices in both directions.",
                     isOn: Binding(get: { clipboard.model.sync }, set: { clipboard.setSync($0) })
                 )
             }

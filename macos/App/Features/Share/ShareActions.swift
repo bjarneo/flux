@@ -48,7 +48,12 @@ enum ShareActions {
     /// computer of the open chat, then the computer in scope, when it is
     /// connected, or else the only connected computer.
     static func target(_ model: AppModel) -> String? {
-        let connected = model.connectedPaired
+        if let id = model.destination == .chats ? model.chat?.deviceId : model.scope,
+           model.pairedDevice(id)?.clipboardOnly == true {
+            model.show("This pairing shares only the clipboard")
+            return nil
+        }
+        let connected = model.connectedPaired.filter(\.isFlux)
         if model.destination == .chats, let id = model.chat?.deviceId, connected.contains(where: { $0.id == id }) { return id }
         if let id = model.scope, connected.contains(where: { $0.id == id }) { return id }
         if connected.count == 1 { return connected[0].id }

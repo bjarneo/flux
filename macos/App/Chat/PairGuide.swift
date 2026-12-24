@@ -65,8 +65,8 @@ private struct PairGuide: View {
         let available = model.available.filter(\.online)
         let localNetworkOff = model.state.localNetworkDenied && !model.state.devices.contains(where: \.online)
         VStack(alignment: .leading, spacing: 10) {
-            Heading("Pair your Omarchy computer")
-            Paragraph("Flux lets this Mac answer agents, approve sudo, and send files to your Omarchy computer.")
+            Heading("Pair a device")
+            Paragraph("Pair an Omarchy computer to use all features. For clipboard sharing with Android, open Flux on the phone and search on the same Wi-Fi.")
             if localNetworkOff {
                 LocalNetworkNotice()
                     .padding(12)
@@ -107,7 +107,7 @@ private struct PairGuide: View {
 
     @ViewBuilder
     private func pairStep(_ available: [DeviceSnapshot]) -> some View {
-        Paragraph("Select the computer. Then compare the key on both screens.")
+        Paragraph("Select a device. Then compare all 16 characters on both screens.")
         ForEach(available) { d in
             AvailableRow(device: d) { model.push(.pairing(d.id)) }
         }

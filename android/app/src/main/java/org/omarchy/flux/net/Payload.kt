@@ -6,6 +6,7 @@ import java.io.OutputStream
 import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.ServerSocket
+import java.net.Socket
 import java.net.SocketTimeoutException
 import java.security.cert.X509Certificate
 import java.util.concurrent.Executors
@@ -25,7 +26,8 @@ class WrongPeerException : IOException("the connection did not come from the pai
 /**
  * Payload transfer from this phone. The phone listens on a port and is the
  * TLS server. The computer connects and is the TLS client. A payload from
- * the computer comes through a [Tunnel].
+ * fluxd comes through a [Tunnel]. A clipboard image from a Mac uses
+ * [receive] with the same roles reversed.
  */
 object Payload {
     private val timer = Executors.newSingleThreadScheduledExecutor { Thread(it, "flux-payload-timer").apply { isDaemon = true } }
@@ -65,9 +67,11 @@ object Payload {
         expected: X509Certificate,
         progress: (Long) -> Unit = {},
         peer: InetAddress? = Link.addressOf(expected),
+        stillAllowed: () -> Boolean = { true },
     ) {
         server.use { srv ->
             acceptPinned(srv, tls, expected, peer, srv.soTimeout.takeIf { it > 0 } ?: 60_000).use { ssl ->
+                check(stillAllowed()) { "transfer cancelled" }
                 copy(input, ssl.outputStream, size, progress)
                 ssl.outputStream.flush()
             }
@@ -120,6 +124,23 @@ object Payload {
                 continue
             }
             return ssl
+        }
+    }
+
+    /** Fetch a direct clipboard image from the paired Mac at its link address. */
+    internal fun receive(tls: Tls, peer: InetAddress, port: Int, expected: X509Certificate, size: Long, output: OutputStream) {
+        require(port in PAYLOAD_PORTS)
+        Socket().use { raw ->
+            val stop = timer.schedule({ runCatching { raw.close() } }, 30, TimeUnit.SECONDS)
+            try {
+                raw.connect(InetSocketAddress(peer, port), 5000)
+                tls.wrap(raw, server = false).use { ssl ->
+                    if (Tls.peerCertificate(ssl)?.encoded?.contentEquals(expected.encoded) != true) throw WrongPeerException()
+                    copy(ssl.inputStream, output, size) {}
+                }
+            } finally {
+                stop.cancel(false)
+            }
         }
     }
 

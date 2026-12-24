@@ -237,6 +237,7 @@ fun ComputerChatScreen(
 
 /** The line under the name of a computer: its link and battery, or when it was last seen. */
 internal fun computerContext(d: DeviceUi): String = when {
+    d.online && d.clipboardOnly -> "connected · clipboard only"
     d.online && d.battery != null -> "connected · ${d.battery}%" + if (d.charging) ", charging" else ""
     d.online -> "connected"
     else -> "not reachable"
@@ -275,8 +276,8 @@ private fun ComputerMenu(d: DeviceUi, actions: ChatActions) {
         ) { Sym(Ic.more, tint = Tn.text, size = 24.dp) }
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
             val items = listOfNotNull(
-                Triple("Remote", Ic.desktop) { actions.control(d.id) },
-                Triple("Get files", Ic.folderOpen) { actions.open(Route(d.id, "browse")) },
+                if (!d.clipboardOnly) Triple("Remote", Ic.desktop) { actions.control(d.id) } else null,
+                if (!d.clipboardOnly) Triple("Get files", Ic.folderOpen) { actions.open(Route(d.id, "browse")) } else null,
                 if (d.herdrSupported && herdr?.terminals == true) Triple("Terminals", Ic.terminal) { actions.open(Route(d.id, AGENTS_PAGE)) } else null,
                 if (d.online && herdr?.anyRunning == true && herdr.control) Triple("New agent or terminal", Ic.add) { actions.open(Route(d.id, NEW_PANE_PAGE)) } else null,
                 Triple("Clear this chat", Ic.delete) { clear = true },
@@ -929,6 +930,7 @@ private fun ChatDock(
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         ClipRow(clip, entries, enabled = on) { Plugins.sendClipboard(FluxCore, d.id) }
+        if (d.clipboardOnly) return@Column
         SendBar(d, photos, actions, panel, onPanel)
         ChatComposer(
             enabled = on,

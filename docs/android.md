@@ -207,6 +207,9 @@ A computer shows at most 10 notifications on the phone, and you can always remov
 
 ## Clipboard from another app
 
+To share text and images directly with a Mac, [pair Android with the Mac](macos.md#pair-android-for-clipboard-sharing).
+Each paired computer receives copies independently, so either can be offline.
+
 A copy on the phone reaches the computer while Flux is on the screen.
 For a copy in another app, use a 1-tap path.
 See [send a copy from another app](features.md#send-a-copy-from-another-app).

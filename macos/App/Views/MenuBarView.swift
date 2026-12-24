@@ -48,7 +48,7 @@ private struct MenuBarPanel: View {
                 Spacer(minLength: 0)
             }
             if model.paired.isEmpty {
-                Text("No computer is paired. Open Flux to pair your Omarchy computer.")
+                Text("Open Flux to pair an Omarchy computer or share the clipboard with Android.")
                     .font(.system(size: 12))
                     .foregroundStyle(tn.sub)
                     .fixedSize(horizontal: false, vertical: true)
@@ -64,8 +64,12 @@ private struct MenuBarPanel: View {
                 Divider()
                 ForEach(online) { device in
                     Menu(device.name) {
-                        FeatureMenuItems(device: device)
-                        Button("Ping") { model.core.plugin(PingPlugin.self)?.ping(device.id) }
+                        if device.clipboardOnly {
+                            Button("Send Clipboard") { model.core.plugin(ClipboardPlugin.self)?.sendClipboard(to: device.id) }
+                        } else {
+                            FeatureMenuItems(device: device)
+                            Button("Ping") { model.core.plugin(PingPlugin.self)?.ping(device.id) }
+                        }
                     }
                 }
             }

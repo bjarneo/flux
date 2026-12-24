@@ -100,7 +100,7 @@ struct ComputerChat: View {
                     .allowsHitTesting(false)
             }
         }
-        .onDrop(of: [.fileURL, .url, .plainText], isTargeted: $dropping) { providers in
+        .onDrop(of: device.clipboardOnly ? [UTType]() : [.fileURL, .url, .plainText], isTargeted: $dropping) { providers in
             guard let share else { return false }
             guard device.online else {
                 model.show("\(device.name) is not reachable")
@@ -110,7 +110,7 @@ struct ComputerChat: View {
             return true
         }
         .navigationTitle(device.name)
-        .navigationSubtitle(computerContext(device, battery: battery))
+        .navigationSubtitle(computerContext(device, battery: battery) + (device.clipboardOnly ? " · Clipboard only" : ""))
         .toolbar {
             ToolbarItem(placement: .navigation) {
                 ComputerAvatar(device: device, size: 28)
@@ -132,11 +132,13 @@ private struct ComputerMenu: View {
         let herdr = model.core.plugin(HerdrPlugin.self)?.model.states[device.id]
         let canStart = device.online && herdr?.running == true && herdr?.control == true
         Menu {
-            Button {
-                model.setScope(device.id)
-                model.go(.control)
-            } label: {
-                Label("Control", systemImage: MacDestination.control.systemImage)
+            if !device.clipboardOnly {
+                Button {
+                    model.setScope(device.id)
+                    model.go(.control)
+                } label: {
+                    Label("Control", systemImage: MacDestination.control.systemImage)
+                }
             }
             if device.accepts(PacketType.fluxHerdr) {
                 Button {

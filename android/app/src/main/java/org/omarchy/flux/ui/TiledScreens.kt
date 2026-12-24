@@ -59,7 +59,7 @@ private val PairKeyStyle = TextStyle(fontSize = 18.sp, fontWeight = FontWeight.M
  * while the sheet shows, and a tap that such a window covered does not pair.
  */
 @Composable
-fun TiledPairSheet(name: String, key: String, waiting: Boolean, onCancel: () -> Unit, onPair: () -> Unit) {
+fun TiledPairSheet(name: String, key: String, waiting: Boolean, clipboardOnly: Boolean, onCancel: () -> Unit, onPair: () -> Unit) {
     BackHandler(onBack = onCancel)
     HideOverlays()
     val activity = LocalActivity.current as? MainActivity
@@ -87,7 +87,7 @@ fun TiledPairSheet(name: String, key: String, waiting: Boolean, onCancel: () -> 
                 verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    TileLabel("Pair", color = Tn.yellow)
+                    TileLabel(if (clipboardOnly) "Pair for clipboard only" else "Pair", color = Tn.yellow)
                     T(name, size = 22, weight = FontWeight.SemiBold, letterSpacing = -0.4f, maxLines = 1)
                     T(
                         if (waiting) "Confirm the same code on $name. Compare all 16 characters." else "Check that $name shows the same code. Compare all 16 characters.",

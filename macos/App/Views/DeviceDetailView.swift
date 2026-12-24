@@ -11,6 +11,9 @@ struct PairingView: View {
             Image(systemName: device.symbol)
                 .font(.system(size: 54, weight: .light))
                 .foregroundStyle(.secondary)
+            if device.clipboardOnly {
+                Text("Clipboard only · Text and images").foregroundStyle(.secondary)
+            }
             switch device.pairState {
             case .incoming:
                 Text("\(device.name) wants to pair").font(.title2)
@@ -26,14 +29,14 @@ struct PairingView: View {
             case .requested:
                 Text("Confirm on \(device.name)").font(.title2)
                 KeyView(key: device.pairKey)
-                Text("Accept the request on the computer when it shows the same key.")
+                Text("Accept on the other device when all 16 characters match.")
                     .foregroundStyle(.secondary)
                 ProgressView().controlSize(.small)
                 Button("Cancel", role: .cancel) { model.core.cancelPair(device.id) }
             case .none, .paired:
                 Text(device.name).font(.title2)
                 if device.online {
-                    Text("Pair this Mac to share files, the clipboard, media controls, and more.")
+                    Text(device.clipboardOnly ? "Pair this Mac to sync the clipboard directly with Android." : "Pair this Mac to share files, the clipboard, media controls, and more.")
                         .foregroundStyle(.secondary)
                         .multilineTextAlignment(.center)
                     Button("Pair…") { model.pairingSheet = device.id }
@@ -59,7 +62,7 @@ struct PairRequestSheet: View {
         VStack(spacing: 16) {
             Text("Pair with \(device.name)").font(.title2)
             KeyView(key: model.core.previewKey(device.id, timestamp: timestamp))
-            Text("The computer shows the same key. Accept the request there when the keys match.")
+            Text(device.clipboardOnly ? "Share clipboard text and images only. Accept on Android when all 16 characters match." : "The computer shows the same key. Accept the request there when the keys match.")
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
                 .frame(maxWidth: 340)

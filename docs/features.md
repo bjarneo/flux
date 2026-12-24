@@ -270,6 +270,9 @@ A script can also call the IPC method `settings.set` with the key `shareHome`:
 
 ## Clipboard images
 
+For a Mac, see [Pair Android for clipboard sharing](macos.md#pair-android-for-clipboard-sharing).
+The direct pairing works with Omarchy off. The Android tile and notification send text and images to both the Mac and Omarchy when both are connected.
+
 A copied image goes to the other device, like copied text.
 Turn on `auto_clipboard` on the desktop and **Sync clipboard** on the phone.
 Both are on by default.

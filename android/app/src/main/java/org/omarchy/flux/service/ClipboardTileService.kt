@@ -18,7 +18,7 @@ class ClipboardTileService : TileService() {
     override fun onStartListening() {
         super.onStartListening()
         FluxCore.init(this)
-        val online = FluxCore.enabled && FluxCore.connectedPaired().isNotEmpty()
+        val online = FluxCore.enabled && FluxCore.connectedPaired(includeClipboardOnly = true).isNotEmpty()
         qsTile?.apply {
             state = if (online) Tile.STATE_ACTIVE else Tile.STATE_INACTIVE
             label = "Send clipboard"

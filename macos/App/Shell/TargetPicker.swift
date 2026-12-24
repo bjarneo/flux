@@ -71,11 +71,14 @@ private struct TargetPicker: ViewModifier {
 struct TargetLine: View {
     /// "Sends to" or "Acts on".
     let verb: String
+    var devices: [DeviceSnapshot]? = nil
+    var scope: String? = nil
     @Environment(AppModel.self) private var model
     @Environment(\.tn) private var tn
 
     var body: some View {
-        let target = ToolTarget.of(model)
+        let list = devices ?? model.state.devices
+        let target = Inbox.target(scope: devices == nil ? model.scope : scope, devices: list)
         HStack(spacing: 10) {
             switch target {
             case .one(let d):
@@ -94,7 +97,7 @@ struct TargetLine: View {
                 Spacer(minLength: 0)
             case .unavailable(let d):
                 LinkDot(online: false)
-                if model.paired.isEmpty {
+                if list.filter(\.paired).isEmpty {
                     Text("Pair a computer to use these tools.")
                         .font(.system(size: 13))
                         .foregroundStyle(tn.sub)

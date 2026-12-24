@@ -102,6 +102,7 @@ Type `y` to confirm.
 
 To connect an iPhone, install the app with Xcode and follow [Pair an iPhone](docs/ios.md#pair-an-iphone).
 To connect a Mac, build the app and follow [Pair a Mac](docs/macos.md#pair-a-mac).
+You can also [pair Android directly with a Mac](docs/macos.md#pair-android-for-clipboard-sharing) to share text and images while Omarchy is off.
 To connect a Windows computer, build the app and follow [Pair a Windows computer](docs/windows.md#pair-a-windows-computer).
 
 ## Use it from your terminal

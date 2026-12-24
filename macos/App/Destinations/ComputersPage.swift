@@ -188,7 +188,7 @@ struct ComputerRow: View {
                         }
                         HStack(spacing: 7) {
                             if device.online { LinkDot(online: true) } else { RingMark() }
-                            Text(link)
+                            Text(device.clipboardOnly ? "\(link) · Clipboard only" : link)
                                 .font(.system(size: 12))
                                 .foregroundStyle(tn.sub)
                         }
@@ -286,6 +286,7 @@ struct AvailableRow: View {
     private func line(incoming: Bool) -> String {
         if incoming { return "Wants to pair. Compare the key." }
         if device.pairState == .requested { return "Waiting for the computer" }
+        if device.clipboardOnly && device.online { return "Pair for clipboard only" }
         return device.online ? "Select to pair" : "Offline"
     }
 }
@@ -384,8 +385,13 @@ struct ComputerPage: View {
                 }
                 .padding(14)
                 .tiledTile(fill: tn.tile, border: inScope ? tn.accent : tn.line, padding: 0)
-                SectionLabel("Approval")
-                ApproveSection(device: device)
+                if device.clipboardOnly {
+                    SectionLabel("Clipboard only")
+                    Text("Text and images sync directly with Android while Sync clipboard is on.")
+                } else {
+                    SectionLabel("Approval")
+                    ApproveSection(device: device)
+                }
                 SectionLabel("Pairing")
                 Button("Unpair \(device.name)…") { confirmUnpair = true }
                     .buttonStyle(FluxButtonStyle(kind: .destructive))

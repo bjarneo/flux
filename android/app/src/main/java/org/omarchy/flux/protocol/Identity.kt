@@ -169,6 +169,8 @@ data class Identity(
      * to send the APK that fits the phone. An earlier Flux sends none.
      */
     val abis: List<String> = emptyList(),
+    /** Only updated Macs and Android devices offer this restricted pairing. */
+    val directClipboard: Boolean = false,
 ) {
     /**
      * Returns the identity packet. Only the UDP broadcast carries [tcpPort].
@@ -188,6 +190,7 @@ data class Identity(
         if (app.isNotEmpty()) fields += "app" to app
         if (appVersion.isNotEmpty()) fields += "appVersion" to appVersion
         if (abis.isNotEmpty()) fields += "abis" to abis
+        if (directClipboard) fields += "directClipboard" to true
         if (target != null) {
             fields += "targetDeviceId" to target.deviceId
             fields += "targetProtocolVersion" to target.protocolVersion
@@ -195,7 +198,20 @@ data class Identity(
         return Packet(Types.IDENTITY, bodyOf(*fields.toTypedArray()), id = System.currentTimeMillis())
     }
 
+    /** Admit a Mac only for clipboard use. Preserve the existing computer protocol. */
+    fun admitted(): Identity? {
+        if (app != "macos") return if (directClipboard) null else this
+        if (!directClipboard || protocolVersion != PROTOCOL_VERSION || (deviceType != "laptop" && deviceType != "desktop")) return null
+        if (!incoming.containsAll(clipboardTypes) || !outgoing.containsAll(clipboardTypes)) return null
+        return copy(incoming = incoming.filter { it in clipboardPackets }, outgoing = outgoing.filter { it in clipboardPackets })
+    }
+
+    fun permits(type: String): Boolean = !directClipboard || type == Types.PAIR || type == Types.IDENTITY || type in clipboardPackets
+
     companion object {
+        private val clipboardTypes = listOf(Types.CLIPBOARD, Types.CLIPBOARD_CONNECT)
+        private val clipboardPackets = clipboardTypes + Types.FLUX_CLIPBOARD_IMAGE
+
         /** Reads an identity packet. It returns null without a valid device ID or a protocol version. */
         fun from(p: Packet): Identity? {
             if (p.type != Types.IDENTITY) return null
@@ -213,6 +229,7 @@ data class Identity(
                 app = p.string("app") ?: "",
                 appVersion = p.string("appVersion") ?: "",
                 abis = p.strings("abis"),
+                directClipboard = p.bool("directClipboard") == true,
             )
         }
 
@@ -227,6 +244,7 @@ data class Identity(
             tcpPort,
             app = if (BuildConfig.DEBUG) "android-debug" else "android",
             appVersion = BuildConfig.VERSION_NAME,
+            directClipboard = true,
             abis = (Build.SUPPORTED_ABIS ?: emptyArray()).toList(),
         )
     }

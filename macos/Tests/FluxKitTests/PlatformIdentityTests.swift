@@ -2,6 +2,29 @@ import XCTest
 @testable import FluxKit
 
 final class PlatformIdentityTests: XCTestCase {
+    func testOnlyUpdatedAndroidDevicesCanPairDirectlyWithTheMac() {
+        let caps = Identity.clipboardTypes + [PacketType.fluxClipboardImage, PacketType.fluxTunnel, PacketType.fluxApprove]
+        var id = Identity(deviceId: String(repeating: "a", count: 32), deviceName: "phone", deviceType: "phone",
+                          protocolVersion: 8, incoming: caps, outgoing: caps, app: "android", directClipboard: true)
+        XCTAssertEqual(Identity.from(id.packet()), id)
+        XCTAssertNil(id.admitted(on: .phone))
+        XCTAssertEqual(id.admitted(on: .mac)?.incoming, Identity.clipboardTypes + [PacketType.fluxClipboardImage])
+        XCTAssertFalse(id.permits(PacketType.fluxTunnel))
+        XCTAssertFalse(id.permits(PacketType.fluxApprove))
+        XCTAssertTrue(id.permits(PacketType.fluxClipboardImage))
+        id.app = "android-debug"
+        id.deviceType = "tablet"
+        XCTAssertNotNil(id.admitted(on: .mac))
+        id.directClipboard = false
+        XCTAssertNil(id.admitted(on: .mac))
+        id.directClipboard = true
+        id.app = "ios"
+        XCTAssertNil(id.admitted(on: .mac))
+        id.app = "android"
+        id.outgoing = []
+        XCTAssertNil(id.admitted(on: .mac))
+    }
+
     func testDeviceType() {
         #if os(iOS)
         XCTAssertEqual(FluxCore.deviceType, "phone")

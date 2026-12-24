@@ -42,7 +42,7 @@ Omarchy shell plugin ┘
 
 Flux uses Flux protocol version 8.
 Flux for Android, Flux for iOS, and Flux for macOS are the supported device apps.
-The routes are the same for each of them.
+The routes to `fluxd` are the same for each of them.
 
 | Operation | Route |
 | --- | --- |
@@ -70,6 +70,17 @@ It accepts connections from the address of the link until 1 of them shows the ce
 A received payload fails when the device sends nothing for 60 seconds.
 `fluxd` connects to a payload, tunnel, or stream port of the device from the local address of the link, because the phone accepts only that address.
 It connects only to a port from 12070 to 12099.
+
+## Direct Android and Mac clipboard
+
+Both apps advertise `directClipboard: true` in their version 8 identities. Older peers and `fluxd` can ignore the field.
+Android opens the link after a Mac announcement. During a search or for a paired phone, the Mac answers an Android announcement with its own, so only one side dials.
+The identity inside TLS determines eligibility. The apps store the clipboard-only role alongside the certificate pin and refuse a role change on reconnect.
+
+The direct link carries pairing, identity updates for clipboard capabilities, `flux.clipboard`, `flux.clipboard.connect` and `flux.clipboard.image`.
+An image sender offers a payload port from 12070 to 12099. The receiver connects to that port at the link address. Each side verifies the other's paired certificate.
+On the Omarchy link, `fluxd` still dials the Mac for both a payload and a reverse tunnel.
+Each local copy goes to the connected peers. Receiving a copy does not trigger another automatic send.
 
 ## Pairing and trust
 

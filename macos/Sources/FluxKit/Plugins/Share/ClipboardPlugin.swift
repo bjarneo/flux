@@ -36,16 +36,17 @@ public final class ClipboardModel {
 /// the iPhone reads the clipboard only when it changed since Flux last saw
 /// it, see `unseenCopy`. Flux keeps that change count across launches.
 ///
-/// On iOS, images go both ways too, with flux.clipboard.image, like in Flux
+/// Images go both ways too, with flux.clipboard.image, like in Flux
 /// for Android: an image that is copied goes to the computers while sync is
 /// on, Send Clipboard sends it, and an image from a computer goes on the
-/// clipboard. The iPhone accepts images only while sync is on, so it sends
+/// clipboard. The device accepts images only while sync is on, so it sends
 /// its identity again when the switch changes.
 public final class ClipboardPlugin: FluxPlugin, @unchecked Sendable {
     private weak var core: FluxCore?
     public let model: ClipboardModel
     /// The last text that a computer put on the clipboard. Flux does not send it back.
     private let lastRemote = NIOLockedValueBox<String?>(nil)
+    @MainActor var clipboard = ClipboardText()
     @MainActor private var timer: Timer?
     /// What the timer does now.
     @MainActor private var watching = Watch.off
@@ -62,17 +63,21 @@ public final class ClipboardPlugin: FluxPlugin, @unchecked Sendable {
     @MainActor public private(set) var isActive = FluxPlatform.current == .mac
     /// `isActive` for the network threads.
     private let active = NIOLockedValueBox(FluxPlatform.current == .mac)
-    /// True when images sync too. Only the iOS app turns it on.
+    /// True when images sync too.
     let images: Bool
-    #if os(iOS)
+    /// Only the latest pending transfer may change the clipboard.
+    private let pendingImage = NIOLockedValueBox<UUID?>(nil)
     /// The last image that a computer put on the clipboard. Flux does not send it back.
     @MainActor private var lastRemoteImage: Data?
     /// The image transfers from computers that run, so that an unpair ends them.
     private let imageStreams = NIOLockedValueBox<[UUID: (deviceId: String, stream: TLSStream)]>([:])
+    #if os(iOS)
     /// The key of the text digests, see `ClipboardDigestKey`. Flux reads it once.
     private let digestKey = NIOLockedValueBox<Data?>(nil)
     #endif
 
+    /// The Android clipboard service accepts up to 256 KiB of UTF-8 text.
+    static let androidTextLimit = 256 * 1024
     static let syncKey = "clipboard.sync"
     static let timestampKey = "clipboard.timestamp"
     static let sendOnOpenKey = "clipboard.sendOnOpen"
@@ -87,19 +92,10 @@ public final class ClipboardPlugin: FluxPlugin, @unchecked Sendable {
     static let noteInterval: TimeInterval = 2
 
     @MainActor
-    public init() {
-        model = ClipboardModel()
-        images = false
-    }
-
-    #if os(iOS)
-    /// `images` syncs clipboard images too.
-    @MainActor
-    public init(images: Bool) {
+    public init(images: Bool = false) {
         model = ClipboardModel()
         self.images = images
     }
-    #endif
 
     public var incoming: [String] { Self.capabilities(images: images, sync: sync).incoming }
     public var outgoing: [String] { Self.capabilities(images: images, sync: sync).outgoing }
@@ -151,6 +147,7 @@ public final class ClipboardPlugin: FluxPlugin, @unchecked Sendable {
     @MainActor
     public func setSync(_ on: Bool) {
         core?.defaults.set(on, forKey: Self.syncKey)
+        if !on { pendingImage.withLockedValue { $0 = nil } }
         model.sync = on
         updatePolling()
         // The computers learn whether this device takes images.
@@ -256,16 +253,26 @@ public final class ClipboardPlugin: FluxPlugin, @unchecked Sendable {
         }
         #else
         let id = device.id
+        let direct = device.identity.directClipboard
         onMain { plugin in
             plugin.updatePolling()
             guard let core = plugin.core, plugin.sync, plugin.isActive else { return }
+            // A second link can arrive between a copy and the next poll.
+            // Deliver that copy to all live peers before marking it seen.
+            if plugin.watching == .send && plugin.clipboard.changeCount != plugin.changeCount {
+                plugin.poll()
+                return
+            }
             // The Mac reads at each link. `timestamp` holds the time of its
             // last copy, also of a copy while no computer was connected, so
             // the newer copy wins on both sides.
-            let count = ClipboardText.changeCount
+            let count = plugin.clipboard.changeCount
             plugin.markSeen(count)
-            guard Self.sendsOnConnect(to: id, count: count, remote: plugin.remoteCopy),
-                  let text = ClipboardText.text(includingPrivate: false) else { return }
+            // An undated clipboard (e.g. at first pairing) cannot win a
+            // two-way reconnect. Never echo a remote write to the phone.
+            guard !direct || (plugin.timestamp > 0 && plugin.remoteCopy?.count != count),
+                  Self.sendsOnConnect(to: id, count: count, remote: plugin.remoteCopy),
+                  let text = plugin.clipboard.text(includingPrivate: false) else { return }
             core.send(Packet(PacketType.clipboardConnect, ["content": text, "timestamp": plugin.timestamp]), to: id)
         }
         #endif
@@ -273,7 +280,6 @@ public final class ClipboardPlugin: FluxPlugin, @unchecked Sendable {
 
     public func onDisconnected(_ device: Device) {
         onMain { $0.updatePolling() }
-        #if os(iOS)
         // An unpair ends the image transfers of the computer. A link that
         // only drops leaves them, because they have their own connections.
         guard !device.paired else { return }
@@ -284,18 +290,19 @@ public final class ClipboardPlugin: FluxPlugin, @unchecked Sendable {
             return mine.values.map { $0.stream }
         }
         ended.forEach { $0.channel.channel.close(promise: nil) }
-        #endif
     }
 
     // MARK: Receive
 
     public func handle(_ packet: Packet, from device: Device) {
+        if device.identity.directClipboard && Identity.clipboardTypes.contains(packet.type) {
+            guard let text = packet.string("content"), text.utf8.count <= 1 << 20 else { return }
+            if packet.type == PacketType.clipboardConnect && (packet.long("timestamp") ?? 0) <= 0 { return }
+        }
         switch packet.type {
         case PacketType.clipboard: receive(packet.string("content"), timestamp: nil, from: device.id)
         case PacketType.clipboardConnect: receive(packet.string("content"), timestamp: packet.long("timestamp") ?? 0, from: device.id)
-        #if os(iOS)
         case PacketType.fluxClipboardImage: receiveImage(packet, from: device)
-        #endif
         default: break
         }
     }
@@ -306,6 +313,9 @@ public final class ClipboardPlugin: FluxPlugin, @unchecked Sendable {
     /// microphone stream keeps Flux running in the background.
     private func receive(_ text: String?, timestamp: Int64?, from deviceId: String) {
         guard let text, !text.isEmpty, sync, active.withLockedValue({ $0 }) else { return }
+        // An image offered after this text is newer even if the main
+        // thread has not yet finished putting the text on the clipboard.
+        let previous = pendingImage.withLockedValue { $0 }
         onMain { plugin in
             #if os(iOS)
             // A copy that Flux did not see yet is newer, and the text of the
@@ -315,9 +325,11 @@ public final class ClipboardPlugin: FluxPlugin, @unchecked Sendable {
             #endif
             // A Mac copy from the last seconds before the link keeps its time first.
             if plugin.watching == .note { plugin.noteChange() }
-            guard Self.takes(timestamp, last: plugin.timestamp) else { return }
+            guard plugin.sync, plugin.core?.withDevice(deviceId, { $0.paired }) == true,
+                  Self.takes(timestamp, last: plugin.timestamp) else { return }
             // The same text after a reconnect then changes nothing, like on Android.
             plugin.timestamp = Self.time(of: timestamp, now: Packet.now())
+            plugin.pendingImage.withLockedValue { if $0 == previous { $0 = nil } }
             plugin.put(text, from: deviceId)
         }
     }
@@ -339,6 +351,7 @@ public final class ClipboardPlugin: FluxPlugin, @unchecked Sendable {
 
     /// Puts text from a computer on the clipboard, so that it does not go back.
     public func putFromComputer(_ text: String, from deviceId: String) {
+        pendingImage.withLockedValue { $0 = nil }
         onMain { $0.put(text, from: deviceId) }
     }
 
@@ -346,8 +359,8 @@ public final class ClipboardPlugin: FluxPlugin, @unchecked Sendable {
     private func put(_ text: String, from deviceId: String) {
         lastRemote.withLockedValue { $0 = text }
         if let digest = digest(text) { core?.defaults.set(digest, forKey: Self.remoteDigestKey) }
-        ClipboardText.write(text)
-        markSeen(ClipboardText.changeCount)
+        clipboard.write(text)
+        markSeen(clipboard.changeCount)
         remoteCopy = RemoteCopy(device: deviceId, count: changeCount)
         if let name = core?.withDevice(deviceId, { $0.name }) {
             model.last = ClipEvent.received(from: deviceId, computer: name, text: text)
@@ -447,24 +460,26 @@ public final class ClipboardPlugin: FluxPlugin, @unchecked Sendable {
         guard let core else { return false }
         let known = deviceIds.filter { core.withDevice($0, { _ in true }) == true }
         guard !known.isEmpty else { return false }
-        let count = ClipboardText.changeCount
+        let count = clipboard.changeCount
         markSeen(count)
-        #if os(iOS)
-        if images, ClipboardImage.available, let image = ClipboardImage.read() {
+        if images, clipboard.imageAvailable, let image = clipboard.readImage() {
             let started = known.map { sendImage(image, to: $0, stamp: count) }.contains(true)
             if started { sentCount = count }
             return started
         }
-        #endif
-        guard let text = ClipboardText.text(includingPrivate: true), !text.isEmpty else {
+        guard let text = clipboard.text(includingPrivate: true), !text.isEmpty else {
             core.toast("The clipboard is empty")
             return false
         }
         // The user sends a secret on purpose, but the Inbox does not show it.
         // A copy that changed after `count` counts as a secret too, because
         // the text and the types can then come from 2 different copies.
-        let secret = ClipboardText.holdsPrivate || ClipboardText.changeCount != count
+        let secret = clipboard.holdsPrivate || clipboard.changeCount != count
         timestamp = Packet.now()
+        if text.utf8.count > Self.androidTextLimit && known.allSatisfy({ core.withDevice($0, { $0.identity.directClipboard }) == true }) {
+            core.toast("The text is too large for the Android clipboard")
+            return false
+        }
         let p = Self.manualClip(text)
         let got = computers(known.filter { core.send(p, to: $0) })
         guard !got.isEmpty else {
@@ -493,7 +508,7 @@ public final class ClipboardPlugin: FluxPlugin, @unchecked Sendable {
 
     /// True when the copy on the clipboard went out already, for example
     /// when Flux opened. Reading it does not read the clipboard.
-    @MainActor public var sentLatestCopy: Bool { sentCount == ClipboardText.changeCount }
+    @MainActor public var sentLatestCopy: Bool { sentCount == clipboard.changeCount }
 
     /// Sends text from Send Text to Computer, an App Intent, to the
     /// computers `ids` that take clipboard text. It waits until each link
@@ -522,7 +537,7 @@ public final class ClipboardPlugin: FluxPlugin, @unchecked Sendable {
     @MainActor
     private func updatePolling() {
         let paired = !(core?.trust.all().isEmpty ?? true)
-        let connected = !(core?.connectedPairedIds().isEmpty ?? true)
+        let connected = !(core?.connectedPairedIds(includeClipboardOnly: true).isEmpty ?? true)
         let next = Self.watch(platform: .current, sync: sync, paired: paired, connected: connected, active: isActive)
         guard next != watching else { return }
         if Self.notesOnChange(from: watching, to: next) { noteChange() }
@@ -536,11 +551,11 @@ public final class ClipboardPlugin: FluxPlugin, @unchecked Sendable {
         case .send:
             // On iOS, a copy that Flux did not see yet goes out with the
             // first poll. The Mac reads the clipboard at each link instead.
-            let count = ClipboardText.changeCount
+            let count = clipboard.changeCount
             changeCount = FluxPlatform.current == .phone ? seenCount ?? count : count
             interval = Self.pollInterval
         case .note:
-            changeCount = ClipboardText.changeCount
+            changeCount = clipboard.changeCount
             interval = Self.noteInterval
         }
         let t = Timer(timeInterval: interval, repeats: true) { [weak self] _ in
@@ -556,7 +571,7 @@ public final class ClipboardPlugin: FluxPlugin, @unchecked Sendable {
     private func poll() {
         switch watching {
         case .send:
-            let count = ClipboardText.changeCount
+            let count = clipboard.changeCount
             guard count != changeCount else { return }
             changeCount = count
             markSeen(count)
@@ -571,7 +586,7 @@ public final class ClipboardPlugin: FluxPlugin, @unchecked Sendable {
     /// Keeps the time of a new copy without a read of its content.
     @MainActor
     private func noteChange() {
-        let count = ClipboardText.changeCount
+        let count = clipboard.changeCount
         guard count != changeCount else { return }
         changeCount = count
         timestamp = Packet.now()
@@ -584,25 +599,23 @@ public final class ClipboardPlugin: FluxPlugin, @unchecked Sendable {
     @discardableResult
     private func onLocalClipboard(skipping: Data? = nil) -> Bool {
         guard let core, sync else { return false }
-        #if os(iOS)
-        if ClipboardText.holdsPrivate { return false }
-        if images, ClipboardImage.available {
-            guard let image = ClipboardImage.read() else { return false }
+        if clipboard.holdsPrivate { return false }
+        if images, clipboard.imageAvailable {
+            guard let image = clipboard.readImage() else { return false }
             return onLocalImage(image)
         }
-        #endif
-        guard let text = ClipboardText.text(includingPrivate: false) else { return false }
-        if text == lastRemote.withLockedValue({ $0 }) { return false }
+        guard let text = clipboard.text(includingPrivate: false), !text.isEmpty else { return false }
+        if FluxPlatform.current == .phone && text == lastRemote.withLockedValue({ $0 }) { return false }
         if let skipping, digest(text) == skipping { return false }
         timestamp = Packet.now()
         noteSent(text)
         let p = Packet(PacketType.clipboard, ["content": text])
         var sent: [String] = []
-        for id in core.connectedPairedIds() {
+        for id in core.connectedPairedIds(includeClipboardOnly: true) {
             if core.send(p, to: id) { sent.append(id) }
         }
         noteSentClip(ClipEvent.sent(to: computers(sent), text: text))
-        return true
+        return !sent.isEmpty
     }
 
     #if os(iOS)
@@ -626,9 +639,9 @@ public final class ClipboardPlugin: FluxPlugin, @unchecked Sendable {
     @MainActor
     @discardableResult
     private func sendUnseenCopy(onOpen: Bool) -> Bool {
-        let count = ClipboardText.changeCount
+        let count = clipboard.changeCount
         let step = Self.unseenCopy(count: count, lastSeen: seenCount, sends: !onOpen || sendOnOpen,
-                                   holdsPrivate: ClipboardText.holdsPrivate, holdsContent: ClipboardText.holdsContent)
+                                   holdsPrivate: clipboard.holdsPrivate, holdsContent: clipboard.holdsContent)
         switch step {
         case .seen:
             return false
@@ -637,7 +650,7 @@ public final class ClipboardPlugin: FluxPlugin, @unchecked Sendable {
             return false
         case .send:
             // The first computer that connects gets the copy, see `onConnected`.
-            guard let core, !core.connectedPairedIds().isEmpty else { return false }
+            guard let core, !core.connectedPairedIds(includeClipboardOnly: true).isEmpty else { return false }
             let shortcut = core.defaults.data(forKey: Self.shortcutDigestKey)
             markSeen(count)
             guard onLocalClipboard(skipping: shortcut) else { return false }
@@ -647,23 +660,27 @@ public final class ClipboardPlugin: FluxPlugin, @unchecked Sendable {
     }
     #endif
 
-    #if os(iOS)
     // MARK: Images
 
     /// Takes an image from a computer while sync is on. The transfer runs in
     /// a Task, because the core lock is held.
     private func receiveImage(_ p: Packet, from device: Device) {
         guard let core else { return }
-        guard images, sync, active.withLockedValue({ $0 }), ClipImage.accepts(p), let tunnel = p.payloadTunnel, let cert = device.certificate else {
-            if let token = p.payloadTunnel { device.send(Tunnel.failed(token: token, error: ClipImage.rejected)) }
+        let direct = device.identity.directClipboard
+        guard images, sync, active.withLockedValue({ $0 }), ClipImage.accepts(p, direct: direct),
+              let link = device.link, let cert = device.certificate else {
+            if !direct, let token = p.payloadTunnel { device.send(Tunnel.failed(token: token, error: ClipImage.rejected)) }
             return
         }
         let (id, name, mime) = (device.id, device.name, ClipImage.mime(of: p))
-        Task.detached { [self] in
-            let key = UUID()
+        let key = UUID()
+        pendingImage.withLockedValue { $0 = key }
+        Task.detached { [self, core] in
+            let count = await MainActor.run { clipboard.changeCount }
+            guard pendingImage.withLockedValue({ $0 == key }) else { return }
             defer { imageStreams.withLockedValue { $0[key] = nil } }
             do {
-                let data = try await ClipImageTransfer.receive(p, token: tunnel, tls: core.tls, cert: cert,
+                let data = try await ClipImageTransfer.receive(p, directAddress: direct ? link.address : nil, tls: core.tls, cert: cert,
                                                                register: { self.registerImage($0, key: key, deviceId: id) }) { [weak core] packet in
                     core?.send(packet, to: id)
                 }
@@ -671,13 +688,16 @@ public final class ClipboardPlugin: FluxPlugin, @unchecked Sendable {
                     // The transfer can take seconds. The image goes on the
                     // clipboard only when Flux is still on the screen, sync
                     // is still on, and the computer is still paired.
-                    guard plugin.isActive, plugin.sync, core.withDevice(id, { $0.paired }) == true else {
+                    guard plugin.isActive, plugin.sync, plugin.pendingImage.withLockedValue({ $0 == key }),
+                          plugin.clipboard.changeCount == count,
+                          core.withDevice(id, { $0.paired && $0.link === link }) == true else {
                         FluxLog.plugin.info("dropped the clipboard image from \(name, privacy: .public): Flux left the screen, sync is off, or the computer is not paired")
                         return
                     }
+                    plugin.timestamp = Packet.now()
                     plugin.lastRemoteImage = ClipboardImage.digest(data)
-                    ClipboardImage.write(data, mime: mime)
-                    plugin.markSeen(ClipboardText.changeCount)
+                    plugin.clipboard.writeImage(data, mime: mime)
+                    plugin.markSeen(plugin.clipboard.changeCount)
                     plugin.model.last = ClipEvent.received(from: id, computer: name, text: nil)
                     core.toast("Image from \(name) is on the clipboard")
                 }
@@ -692,7 +712,7 @@ public final class ClipboardPlugin: FluxPlugin, @unchecked Sendable {
     /// an unpair.
     private func registerImage(_ stream: TLSStream, key: UUID, deviceId: String) -> Bool {
         core?.withDevice(deviceId) { d -> Bool in
-            guard d.paired else { return false }
+            guard d.paired, pendingImage.withLockedValue({ $0 == key }) else { return false }
             imageStreams.withLockedValue { $0[key] = (deviceId, stream) }
             return true
         } ?? false
@@ -702,8 +722,8 @@ public final class ClipboardPlugin: FluxPlugin, @unchecked Sendable {
     /// unless a computer put it there. It returns true when the transfer starts.
     @MainActor
     private func onLocalImage(_ image: ClipboardImage.Image) -> Bool {
-        guard let core, ClipboardImage.digest(image.data) != lastRemoteImage else { return false }
-        let ids = core.connectedPairedIds(accepting: PacketType.fluxClipboardImage)
+        guard let core, FluxPlatform.current == .mac || ClipboardImage.digest(image.data) != lastRemoteImage else { return false }
+        let ids = core.connectedPairedIds(accepting: PacketType.fluxClipboardImage, includeClipboardOnly: true)
         guard !ids.isEmpty else { return false }
         guard Int64(image.data.count) <= ClipImage.maxBytes else {
             FluxLog.plugin.info("clipboard image of \(image.data.count) bytes not sent, larger than the limit")
@@ -750,8 +770,8 @@ public final class ClipboardPlugin: FluxPlugin, @unchecked Sendable {
         return true
     }
 
-    /// Sends the image to the computers one after the other and returns the
-    /// IDs of the computers that got it.
+    /// Offer the same file independently to each peer. A sleeping computer
+    /// must not delay a copy to the phone. Keep the original recipient order.
     private func send(_ image: ClipboardImage.Image, to ids: [String], manual: Bool = false) async -> [String] {
         guard let core else { return [] }
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent("flux-clip-\(UUID().uuidString)", isDirectory: true)
@@ -764,19 +784,27 @@ public final class ClipboardPlugin: FluxPlugin, @unchecked Sendable {
             FluxLog.plugin.error("cannot write the clipboard image: \(String(describing: error), privacy: .public)")
             return []
         }
-        var sent: [String] = []
-        for id in ids {
-            guard let cert = core.withDevice(id, { $0.certificate }) ?? nil else { continue }
-            do {
-                try await ClipImageTransfer.send(file, size: Int64(image.data.count), mime: image.mime, to: id, cert: cert, core: core, manual: manual)
-                sent.append(id)
-            } catch {
-                FluxLog.plugin.error("send clipboard image to \(id, privacy: .public) failed: \(String(describing: error), privacy: .public)")
+        let size = Int64(image.data.count)
+        return await withTaskGroup(of: String?.self) { group in
+            for id in ids {
+                group.addTask {
+                    guard let cert = core.withDevice(id, { $0.certificate }) ?? nil else { return nil }
+                    do {
+                        try await ClipImageTransfer.send(file, size: size, mime: image.mime, to: id, cert: cert, core: core, manual: manual)
+                        return id
+                    } catch {
+                        FluxLog.plugin.error("send clipboard image to \(id, privacy: .public) failed: \(String(describing: error), privacy: .public)")
+                        return nil
+                    }
+                }
             }
+            var sent = Set<String>()
+            for await id in group {
+                if let id { sent.insert(id) }
+            }
+            return ids.filter(sent.contains)
         }
-        return sent
     }
-    #endif
 
     private func onMain(_ body: @escaping @MainActor (ClipboardPlugin) -> Void) {
         DispatchQueue.main.async { [weak self] in
@@ -826,80 +854,81 @@ enum ClipboardDigestKey {
 #endif
 
 /// The text of the general pasteboard.
-enum ClipboardText {
+@MainActor
+struct ClipboardText {
     #if os(macOS)
+    var board: NSPasteboard = .general
+
+    var imageAvailable: Bool { ClipboardImage.pick(board) != nil }
+    func readImage() -> ClipboardImage.Image? { ClipboardImage.read(from: board) }
+    func writeImage(_ data: Data, mime: String) { ClipboardImage.write(data, mime: mime, to: board) }
+
     /// Password managers mark secrets with these types (nspasteboard.org), so
     /// that clipboard tools leave them alone.
-    static let privateTypes: Set<NSPasteboard.PasteboardType> = [
+    nonisolated static let privateTypes: Set<NSPasteboard.PasteboardType> = [
         NSPasteboard.PasteboardType("org.nspasteboard.ConcealedType"),
         NSPasteboard.PasteboardType("org.nspasteboard.TransientType"),
         NSPasteboard.PasteboardType("org.nspasteboard.AutoGeneratedType"),
     ]
 
     /// True when the pasteboard holds a secret.
-    @MainActor
-    static var holdsPrivate: Bool {
-        guard let types = NSPasteboard.general.types else { return false }
-        return !privateTypes.isDisjoint(with: types)
+    var holdsPrivate: Bool {
+        guard let types = board.types else { return false }
+        return !Self.privateTypes.isDisjoint(with: types)
     }
 
     /// The text, or nil for a secret unless `includingPrivate`.
-    @MainActor
-    static func text(includingPrivate: Bool) -> String? {
+    func text(includingPrivate: Bool) -> String? {
         if !includingPrivate, holdsPrivate { return nil }
-        return NSPasteboard.general.string(forType: .string)
+        return board.string(forType: .string)
     }
 
-    @MainActor
-    static func write(_ text: String) {
-        let pb = NSPasteboard.general
-        pb.clearContents()
-        pb.setString(text, forType: .string)
+    func write(_ text: String) {
+        board.clearContents()
+        board.setString(text, forType: .string)
     }
 
     /// Changes each time an app writes the pasteboard.
-    @MainActor
-    static var changeCount: Int { NSPasteboard.general.changeCount }
+    var changeCount: Int { board.changeCount }
     #else
+    var imageAvailable: Bool { ClipboardImage.available }
+    func readImage() -> ClipboardImage.Image? { ClipboardImage.read() }
+    func writeImage(_ data: Data, mime: String) { ClipboardImage.write(data, mime: mime) }
+
     /// Password managers mark secrets with these types (nspasteboard.org), so
     /// that clipboard tools leave them alone.
-    static let privateTypes: Set<String> = [
+    nonisolated static let privateTypes: Set<String> = [
         "org.nspasteboard.ConcealedType",
         "org.nspasteboard.TransientType",
         "org.nspasteboard.AutoGeneratedType",
     ]
 
     /// Reports whether pasteboard types mark a secret, which sync does not send.
-    static func isPrivate(_ types: [String]) -> Bool {
-        !privateTypes.isDisjoint(with: types)
+    nonisolated static func isPrivate(_ types: [String]) -> Bool {
+        !Self.privateTypes.isDisjoint(with: types)
     }
 
     /// True when the pasteboard holds a secret. Reading the types does not
     /// ask the user.
-    @MainActor
-    static var holdsPrivate: Bool { isPrivate(UIPasteboard.general.types) }
+    var holdsPrivate: Bool { Self.isPrivate(UIPasteboard.general.types) }
 
     /// True when the pasteboard holds text or an image. Reading this does
     /// not ask the user.
-    @MainActor
-    static var holdsContent: Bool { UIPasteboard.general.hasStrings || UIPasteboard.general.hasImages }
+    var holdsContent: Bool { UIPasteboard.general.hasStrings || UIPasteboard.general.hasImages }
 
     /// The text, or nil for a secret unless `includingPrivate`.
-    @MainActor
-    static func text(includingPrivate: Bool) -> String? {
+    func text(includingPrivate: Bool) -> String? {
         if !includingPrivate, holdsPrivate { return nil }
         return UIPasteboard.general.string
     }
 
     /// Writes text from a computer. It stays on this iPhone: Universal
     /// Clipboard does not pass it to the other Apple devices of the user.
-    @MainActor
-    static func write(_ text: String) {
+    func write(_ text: String) {
         UIPasteboard.general.setItems([["public.utf8-plain-text": text]], options: [.localOnly: true])
     }
 
     /// Changes each time an app writes the pasteboard.
-    @MainActor
-    static var changeCount: Int { UIPasteboard.general.changeCount }
+    var changeCount: Int { UIPasteboard.general.changeCount }
     #endif
 }

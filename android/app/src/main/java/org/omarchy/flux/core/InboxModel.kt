@@ -166,7 +166,10 @@ fun target(scope: String?, devices: List<DeviceUi>, can: (DeviceUi) -> Boolean =
  * online computers. The page of the computer shows when herdr is not
  * running or Agent control is off.
  */
-fun newAgentTarget(scope: String?, devices: List<DeviceUi>): Target = target(scope, devices)
+fun newAgentTarget(scope: String?, devices: List<DeviceUi>): Target {
+    val effectiveScope = scope?.takeUnless { id -> devices.any { it.id == id && it.clipboardOnly } }
+    return target(effectiveScope, devices.filterNot { it.clipboardOnly })
+}
 
 /** True when a paired computer in [scope] has a feature, even while it is not reachable. */
 fun hasFeature(scope: String?, devices: List<DeviceUi>, can: (DeviceUi) -> Boolean): Boolean =

@@ -129,7 +129,7 @@ class Device(private val core: FluxCore, var identity: Identity) {
      * with an unpair, so only pair packets go to an unpaired device.
      */
     fun send(p: Packet): Boolean {
-        if (!paired && p.type != Types.PAIR) return false
+        if ((!paired && p.type != Types.PAIR) || !identity.permits(p.type)) return false
         val l = link ?: return false
         if (!l.isOpen) return false
         l.send(p)
@@ -175,6 +175,7 @@ class Device(private val core: FluxCore, var identity: Identity) {
         outputsSupported = Types.FLUX_AUDIO_REQUEST in identity.incoming,
         outputs = outputs,
         speakerSupported = Types.FLUX_SPEAKER in identity.incoming,
+        clipboardOnly = identity.directClipboard,
     )
 
     // ---------------------------------------------------------------- pairing
@@ -305,6 +306,7 @@ class Device(private val core: FluxCore, var identity: Identity) {
                 name = identity.deviceName,
                 type = identity.deviceType,
                 certificate = TrustStore.encode(cert),
+                clipboardOnly = identity.directClipboard,
                 lastIp = link?.address?.hostAddress ?: "",
             ),
         )

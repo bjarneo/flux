@@ -84,12 +84,13 @@ fun RemoteScreen(
     onPair: () -> Unit,
 ) {
     val context = LocalContext.current
-    val devices = state.devices
-    val any = target(scope, devices)
+    val devices = state.devices.filterNot { it.clipboardOnly }
+    val remoteScope = scope?.takeUnless { id -> state.devices.any { it.id == id && it.clipboardOnly } }
+    val any = target(remoteScope, devices)
     // Before the first pairing, all rows show, dimmed, so that the destination shows what it holds.
     val none = devices.none { it.paired }
     fun open(can: (DeviceUi) -> Boolean, title: String, page: String, lock: Pair<String, String>? = null) {
-        picker.run(target(scope, devices, can), title) { d ->
+        picker.run(target(remoteScope, devices, can), title) { d ->
             if (lock == null) {
                 onOpen(Route(d.id, page))
             } else {
@@ -119,7 +120,7 @@ fun RemoteScreen(
         SpeakerSession.Phase.Error -> SpeakerState.Failed
         SpeakerSession.Phase.Idle -> SpeakerState.Off
     }
-    val rows = remoteRows(devices, scope, screen.active, speakerState)
+    val rows = remoteRows(devices, remoteScope, screen.active, speakerState)
 
     fun tap(tool: RemoteTool) {
         when (tool) {
@@ -137,7 +138,7 @@ fun RemoteScreen(
             RemoteTool.Mirror -> if (screen.active) {
                 ScreenSession.stop()
             } else {
-                picker.run(target(scope, devices), "Mirror this phone to") { d ->
+                picker.run(target(remoteScope, devices), "Mirror this phone to") { d ->
                     mirrorFor = d.id
                     askCapture.launch(context.getSystemService(MediaProjectionManager::class.java).createScreenCaptureIntent())
                 }
@@ -146,16 +147,16 @@ fun RemoteScreen(
             RemoteTool.Speaker -> if (speaker.active) {
                 SpeakerSession.stop(FluxCore, notify = true)
             } else {
-                picker.run(target(scope, devices) { it.speakerSupported }, "Play the audio of") { d -> SpeakerSession.start(FluxCore, d.id) }
+                picker.run(target(remoteScope, devices) { it.speakerSupported }, "Play the audio of") { d -> SpeakerSession.start(FluxCore, d.id) }
             }
         }
     }
 
-    val scoped = devices.filter { it.paired && it.online && (scope == null || it.id == scope) }
+    val scoped = devices.filter { it.paired && it.online && (remoteScope == null || it.id == remoteScope) }
     // The dock plays the computer in scope, or the first computer that plays.
     val player = scoped.filter { it.player != null }.let { l -> l.firstOrNull { it.player?.playing == true } ?: l.firstOrNull() }
     val side = rememberWideWindow()
-    val computer = remoteComputer(devices, scope)
+    val computer = remoteComputer(devices, remoteScope)
 
     Column(Modifier.fillMaxSize()) {
         Box(Modifier.statusBarsPadding()) {
@@ -169,7 +170,7 @@ fun RemoteScreen(
             if (none) {
                 TargetLine(any, devices, "Acts on", onPair)
             } else {
-                ComputerRow(computer, devices, scope, onScope, onUnpair)
+                ComputerRow(computer, devices, remoteScope, onScope, onUnpair)
             }
             val columns = if (!side) 1 else 2
             if (columns == 1) {

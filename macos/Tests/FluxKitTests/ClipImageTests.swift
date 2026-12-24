@@ -1,3 +1,6 @@
+#if os(macOS)
+import AppKit
+#endif
 import XCTest
 @testable import FluxKit
 
@@ -34,6 +37,24 @@ final class ClipImageTests: XCTestCase {
         XCTAssertFalse(ClipImage.accepts(Packet(PacketType.fluxClipboardImage, ["mime": "image/png"])), "no payload")
     }
 
+    func testDirectImageOffersAreRestrictedToPayloadPorts() {
+        var offer = ClipImage.packet(mime: "image/png", size: 100, port: 12099)
+        XCTAssertTrue(ClipImage.accepts(offer, direct: true))
+        XCTAssertFalse(ClipImage.accepts(offer, direct: false))
+        for port in [0, 22, 12069, 12100, 65536] {
+            offer.payloadPort = port
+            XCTAssertFalse(ClipImage.accepts(offer, direct: true))
+        }
+        offer.payloadPort = 0
+        offer.payloadTunnel = "token"
+        XCTAssertTrue(ClipImage.accepts(offer, direct: false))
+        XCTAssertFalse(ClipImage.accepts(offer, direct: true))
+        XCTAssertFalse(ClipImage.matches(Data("not an image".utf8), mime: "image/png"))
+        XCTAssertFalse(ClipImage.accepts(ClipImage.packet(mime: "image/tiff", size: 5, port: 12070), direct: true))
+        XCTAssertTrue(ClipImage.hasImage(["org.webmproject.webp"]))
+        XCTAssertFalse(ClipImage.hasImage(["public.file-url", "public.png"]))
+    }
+
     func testTypes() {
         XCTAssertEqual(ClipImage.types, ["image/png", "image/jpeg", "image/gif", "image/webp"])
         XCTAssertEqual(ClipImage.pasteboardType("image/png"), "public.png")
@@ -52,6 +73,29 @@ final class ClipImageTests: XCTestCase {
         XCTAssertNil(ClipImage.pick([]))
     }
 
+    #if os(macOS)
+    @MainActor
+    func testMacPasteboardPrefersTextSkipsFilesAndConvertsTIFF() throws {
+        let board = NSPasteboard.withUniqueName()
+        defer { board.releaseGlobally() }
+        let clip = ClipboardText(board: board)
+        let bitmap = try XCTUnwrap(NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 1, pixelsHigh: 1, bitsPerSample: 8,
+            samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0))
+        board.setData(try XCTUnwrap(bitmap.tiffRepresentation), forType: .tiff)
+        XCTAssertEqual(clip.readImage()?.mime, "image/png")
+        XCTAssertTrue(clip.readImage()?.data.starts(with: [137, 80, 78, 71]) == true)
+        board.setString("file:///tmp/photo.png", forType: .fileURL)
+        XCTAssertFalse(clip.imageAvailable)
+        board.clearContents()
+        board.setString("cells", forType: .string)
+        board.setData(Data([1]), forType: .png)
+        XCTAssertFalse(clip.imageAvailable)
+        board.setData(Data(), forType: .init("org.nspasteboard.ConcealedType"))
+        XCTAssertTrue(clip.holdsPrivate)
+        XCTAssertNil(clip.text(includingPrivate: false))
+    }
+    #endif
+
     func testReceivedRejection() {
         let p = Tunnel.failed(token: "t1", error: ClipImage.rejected)
         XCTAssertEqual(p.string("error"), "the phone does not accept this clipboard image")
@@ -61,7 +105,7 @@ final class ClipImageTests: XCTestCase {
         let plain = ClipboardPlugin.capabilities(images: false, sync: true)
         XCTAssertEqual(plain.incoming, [PacketType.clipboard, PacketType.clipboardConnect])
         XCTAssertEqual(plain.outgoing, [PacketType.clipboard, PacketType.clipboardConnect])
-        XCTAssertEqual(ClipboardPlugin.capabilities(images: false, sync: false).incoming, plain.incoming, "the Mac does not change")
+        XCTAssertEqual(ClipboardPlugin.capabilities(images: false, sync: false).incoming, plain.incoming, "a text-only plugin does not change")
 
         let on = ClipboardPlugin.capabilities(images: true, sync: true)
         XCTAssertEqual(on.incoming, [PacketType.clipboard, PacketType.clipboardConnect, PacketType.fluxClipboardImage])
@@ -72,7 +116,7 @@ final class ClipImageTests: XCTestCase {
     }
 
     @MainActor
-    func testTheMacDoesNotSyncImages() throws {
+    func testTextOnlyPluginDoesNotSyncImages() throws {
         let clipboard = ClipboardPlugin()
         let core = try makeCore(plugins: [clipboard])
         XCTAssertFalse(core.incomingCapabilities.contains(PacketType.fluxClipboardImage))
@@ -80,9 +124,8 @@ final class ClipImageTests: XCTestCase {
         XCTAssertFalse(clipboard.handledTypes.contains(PacketType.fluxClipboardImage))
     }
 
-    #if os(iOS)
     @MainActor
-    func testTheIPhoneTakesImagesWhileSyncIsOn() throws {
+    func testTakesImagesWhileSyncIsOn() throws {
         let clipboard = ClipboardPlugin(images: true)
         let core = try makeCore(plugins: [clipboard])
         XCTAssertTrue(core.incomingCapabilities.contains(PacketType.fluxClipboardImage))
@@ -94,6 +137,7 @@ final class ClipImageTests: XCTestCase {
         XCTAssertTrue(core.incomingCapabilities.contains(PacketType.fluxClipboardImage))
     }
 
+    #if os(iOS)
     func testSyncLeavesMarkedSecretsAlone() {
         XCTAssertTrue(ClipboardText.isPrivate(["public.utf8-plain-text", "org.nspasteboard.ConcealedType"]))
         XCTAssertTrue(ClipboardText.isPrivate(["org.nspasteboard.TransientType"]))

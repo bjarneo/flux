@@ -70,15 +70,22 @@ object Plugins {
     const val ECHO_MS = 3_000L
 
     fun onConnected(core: FluxCore, d: Device) {
-        sendBattery(core, d)
-        HerdrSync.onConnected(d)
-        // New images that no computer took yet go out now.
-        CaptureWatch.poke()
+        if (!d.identity.directClipboard) {
+            sendBattery(core, d)
+            HerdrSync.onConnected(d)
+            // New images that no computer took yet go out now.
+            CaptureWatch.poke()
+        }
         sendPending(core, d)
         if (core.foreground && core.settings.syncClipboard) {
             main.post {
+                if (!core.foreground || !core.settings.syncClipboard) return@post
                 val text = Android.clipboardText(core.app, automatic = true) ?: return@post
-                d.send(Packet(Types.CLIPBOARD_CONNECT, bodyOf("content" to text, "timestamp" to core.settings.clipboardTimestamp)))
+                val timestamp = core.settings.clipboardTimestamp
+                if (d.identity.directClipboard && (timestamp <= 0 || text == lastRemoteClip)) return@post
+                if (text.toByteArray(Charsets.UTF_8).size <= MAX_AUTO_TEXT) {
+                    d.send(Packet(Types.CLIPBOARD_CONNECT, bodyOf("content" to text, "timestamp" to timestamp)))
+                }
             }
         }
     }
@@ -168,24 +175,28 @@ object Plugins {
      */
     private fun receiveClipboard(core: FluxCore, d: Device, text: String?, timestamp: Long?) {
         if (text.isNullOrEmpty() || !core.settings.syncClipboard) return
+        if (timestamp != null && d.identity.directClipboard && timestamp <= 0) return
         if (timestamp != null && timestamp in 1..core.settings.clipboardTimestamp) return
         core.settings.clipboardTimestamp = if (timestamp != null && timestamp > 0) timestamp else System.currentTimeMillis()
-        if (putRemoteText(core, d.identity.deviceName, text)) InboxFeed.clipReceived(d.id, d.identity.deviceName, text)
+        if (putRemoteText(core, d.identity.deviceName, text, d)) InboxFeed.clipReceived(d.id, d.identity.deviceName, text)
     }
 
     /**
      * Puts text from the computer [from] on the clipboard. It returns false
      * and shows a message when the text is longer than [MAX_CLIPBOARD_TEXT].
      */
-    fun putRemoteText(core: FluxCore, from: String, text: String): Boolean {
+    fun putRemoteText(core: FluxCore, from: String, text: String, source: Device? = null): Boolean {
         if (text.length > MAX_CLIPBOARD_TEXT || text.toByteArray(Charsets.UTF_8).size > MAX_CLIPBOARD_TEXT) {
             core.toast("The text from $from is too large for the clipboard")
             return false
         }
-        lastRemoteClip = text
-        // The clipboard listener also sees this write, so the echo check skips it.
-        selfWriteAt = SystemClock.elapsedRealtime()
+        ClipImage.supersede()
+        val link = source?.link
         main.post {
+            if (source != null && (!core.settings.syncClipboard || !core.locked { source.paired && source.link === link })) return@post
+            // The clipboard listener also sees this write, so the echo check skips it.
+            lastRemoteClip = text
+            selfWriteAt = SystemClock.elapsedRealtime()
             if (!Android.setClipboard(core.app, text)) core.toast("Android did not take the text from $from")
         }
         return true
@@ -202,7 +213,8 @@ object Plugins {
                 return false
             }
             core.settings.clipboardTimestamp = System.currentTimeMillis()
-            ClipImage.send(core, listOf(d), uri, mime, manual = true) { sent ->
+            ClipImage.send(core, listOf(d), uri, mime, manual = true) { delivered ->
+                val sent = delivered?.size ?: -1
                 if (sent > 0) {
                     InboxFeed.clipSent(listOf(d.id to name), null)
                     SendLog.clip(d.id, name, null, stamp)
@@ -222,6 +234,10 @@ object Plugins {
             core.toast("The clipboard is empty")
             return false
         }
+        if (d.identity.directClipboard && text.toByteArray(Charsets.UTF_8).size > MAX_AUTO_TEXT) {
+            core.toast("The text is too large for the clipboard")
+            return false
+        }
         core.settings.clipboardTimestamp = System.currentTimeMillis()
         if (!d.send(manualClip(text))) {
             core.toast("$name is not reachable")
@@ -239,6 +255,7 @@ object Plugins {
      * as sensitive, for example a password, stays on the phone.
      */
     fun onLocalClipboard(core: FluxCore) {
+        ClipImage.supersede()
         sendClipboardToAll(core, manual = false)
     }
 
@@ -257,7 +274,7 @@ object Plugins {
             if (manual) notify("Turn on Sync clipboard first")
             return false
         }
-        val computers = core.connectedPaired()
+        val computers = core.connectedPaired(includeClipboardOnly = true)
         if (computers.isEmpty()) {
             if (manual) keepForConnect(core, notify)
             return false
@@ -265,7 +282,7 @@ object Plugins {
         val stamp = Android.clipTimestamp(core.app)
         // The same clip does not go out twice, for example from 2 listeners.
         if (!manual && stamp != 0L && stamp == lastSentStamp) return false
-        Android.clipboardImage(core.app)?.let { (uri, mime) ->
+        Android.clipboardImage(core.app, automatic = true)?.let { (uri, mime) ->
             if (!manual && uri == ClipImage.lastRemote) return false
             val targets = computers.filter { Types.FLUX_CLIPBOARD_IMAGE in it.identity.incoming }
             if (targets.isEmpty()) {
@@ -274,8 +291,9 @@ object Plugins {
             }
             lastSentStamp = stamp
             core.settings.clipboardTimestamp = System.currentTimeMillis()
-            ClipImage.send(core, targets, uri, mime, manual = manual) { sent ->
-                if (sent > 0) InboxFeed.clipSent(targets.map { it.id to it.identity.deviceName }, null)
+            ClipImage.send(core, targets, uri, mime, manual = manual) { delivered ->
+                val sent = delivered?.size ?: -1
+                if (!delivered.isNullOrEmpty()) InboxFeed.clipSent(delivered.map { it.id to it.identity.deviceName }, null)
                 // The message names the computer, so that the user knows where the image went.
                 val one = targets.singleOrNull()?.identity?.deviceName
                 if (manual) {

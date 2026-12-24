@@ -13,27 +13,28 @@ struct ControlView: View {
     @State private var ask: TargetAsk?
 
     var body: some View {
-        let devices = model.state.devices
-        let scope = model.scope
-        let noPairing = model.paired.isEmpty
+        let devices = model.state.devices.filter(\.isFlux)
+        let paired = devices.filter(\.paired)
+        let scope = paired.contains(where: { $0.id == model.scope }) ? model.scope : nil
+        let noPairing = paired.isEmpty
         let input = model.core.plugin(RemoteInputPlugin.self)
         let herdr = model.core.plugin(HerdrPlugin.self)
         let mpris = model.core.plugin(MprisPlugin.self)
         let hasHerdr = Inbox.hasFeature(scope: scope, devices: devices, can: { $0.accepts(PacketType.fluxHerdr) })
-        let scoped = model.connectedPaired.filter { scope == nil || $0.id == scope }
+        let scoped = paired.filter { $0.online && (scope == nil || $0.id == scope) }
         let herdrDevices = scoped.filter { $0.accepts(PacketType.fluxHerdr) }
         let working = herdrDevices.contains { d in herdr?.model.scoped(d.id)?.agents.contains { $0.status == .working } == true }
         // The dock plays the computer in scope, or the first computer that plays.
         let players = scoped.filter { $0.accepts(PacketType.mprisRequest) && mpris?.model.media($0.id).player != nil }
         let player = players.first { mpris?.model.media($0.id).player?.playing == true } ?? players.first
         VStack(spacing: 0) {
-            ComputerPills()
+            ComputerPills(devices: paired)
             ProgressLine { if working { SlideBar(color: tn.accent) } }
             ScrollView {
                 VStack(alignment: .leading, spacing: TiledMetrics.gap) {
-                    if noPairing { TargetLine(verb: "Acts on") }
+                    if noPairing { TargetLine(verb: "Acts on", devices: devices, scope: scope) }
                     if let herdr, noPairing || hasHerdr {
-                        let agents = ToolTarget.of(model, can: { $0.accepts(PacketType.fluxHerdr) })
+                        let agents = Inbox.target(scope: scope, devices: devices, can: { $0.accepts(PacketType.fluxHerdr) })
                         AgentList(herdr: herdr, devices: herdrDevices, canOpen: ToolTarget.ready(agents)) {
                             ToolTarget.run(agents, title: "Open the agents of", ask: $ask) { d in AgentsWindows.shared.show(d.id, app: model) }
                         } startAgent: {
@@ -41,8 +42,8 @@ struct ControlView: View {
                         }
                     }
                     ListHeading("Tools")
-                    GridRows(items: tools(input: input, mpris: mpris, dock: player != nil), columns: 2) { $0 }
-                    let streams = streamTools()
+                    GridRows(items: tools(devices: devices, scope: scope, noPairing: noPairing, input: input, mpris: mpris, dock: player != nil), columns: 2) { $0 }
+                    let streams = streamTools(devices: devices, scope: scope)
                     if !streams.isEmpty {
                         ListHeading("Stream")
                         GridRows(items: streams, columns: 3) { $0 }
@@ -59,29 +60,26 @@ struct ControlView: View {
             for d in herdrDevices { herdr?.request(d.id) }
         }
         .targetPicker($ask)
-        .navigationSubtitle(contextLine(["on \(scopeName(model))", onlineText(model)]))
+        .navigationSubtitle(contextLine(["on \(scopeName(paired, scope: scope))", onlineText(paired)]))
         .destinationRoot(.control)
     }
 
     /// The tools of the computer: the Omarchy panel, the remote desktop, the
     /// touchpad, the commands, and the media while the dock shows no player.
-    private func tools(input: RemoteInputPlugin?, mpris: MprisPlugin?, dock: Bool) -> [GridTool] {
-        let devices = model.state.devices
-        let scope = model.scope
-        let noPairing = model.paired.isEmpty
-        let desktop = ToolTarget.of(model, can: { DesktopPlugin.supported($0) && input?.model.isDesktopOn($0.id) == true })
-        let omarchy = ToolTarget.of(model, can: {
+    private func tools(devices: [DeviceSnapshot], scope: String?, noPairing: Bool, input: RemoteInputPlugin?, mpris: MprisPlugin?, dock: Bool) -> [GridTool] {
+        let desktop = Inbox.target(scope: scope, devices: devices, can: { DesktopPlugin.supported($0) && input?.model.isDesktopOn($0.id) == true })
+        let omarchy = Inbox.target(scope: scope, devices: devices, can: {
             DesktopPlugin.supported($0) && DesktopPlugin.shortcutsSupported($0) && input?.model.isDesktopOn($0.id) == true && input?.model.isOn($0.id) == true
         })
-        let touchpad = ToolTarget.of(model, can: { RemoteInputPlugin.supported($0) && input?.model.isOn($0.id) == true })
-        let commands = ToolTarget.of(model, can: { $0.accepts(PacketType.runCommandRequest) })
-        let media = ToolTarget.of(model, can: { $0.accepts(PacketType.mprisRequest) })
+        let touchpad = Inbox.target(scope: scope, devices: devices, can: { RemoteInputPlugin.supported($0) && input?.model.isOn($0.id) == true })
+        let commands = Inbox.target(scope: scope, devices: devices, can: { $0.accepts(PacketType.runCommandRequest) })
+        let media = Inbox.target(scope: scope, devices: devices, can: { $0.accepts(PacketType.mprisRequest) })
         let hasDesktop = Inbox.hasFeature(scope: scope, devices: devices, can: { DesktopPlugin.supported($0) })
         let hasShortcuts = Inbox.hasFeature(scope: scope, devices: devices, can: { DesktopPlugin.supported($0) && DesktopPlugin.shortcutsSupported($0) })
         let hasInput = Inbox.hasFeature(scope: scope, devices: devices, can: { RemoteInputPlugin.supported($0) })
         var list: [GridTool] = []
         if input != nil && (noPairing || hasShortcuts) {
-            list.append(GridTool(id: "omarchy", icon: "square.grid.2x2", title: "Omarchy panel", line: omarchyLine(),
+            list.append(GridTool(id: "omarchy", icon: "square.grid.2x2", title: "Omarchy panel", line: omarchyLine(scope: scope),
                                  enabled: ToolTarget.ready(omarchy)) {
                 // The panel shows at the side of the screen of the computer.
                 ToolTarget.run(omarchy, title: "Open the Omarchy panel of", ask: $ask) { d in
@@ -90,14 +88,14 @@ struct ControlView: View {
             })
         }
         if input != nil && (noPairing || hasDesktop) {
-            list.append(GridTool(id: "desktop", icon: "display", title: "Remote desktop", line: desktopLine(desktop, input: input),
+            list.append(GridTool(id: "desktop", icon: "display", title: "Remote desktop", line: desktopLine(desktop, devices: devices, scope: scope, input: input),
                                  enabled: ToolTarget.ready(desktop)) {
                 ToolTarget.run(desktop, title: "Show the screen of", ask: $ask) { d in DesktopWindows.shared.open(d, app: model) }
             })
         }
         if input != nil && (noPairing || hasInput) {
             list.append(GridTool(id: "touchpad", icon: "cursorarrow.motionlines", title: "Touchpad",
-                                 line: offLine(touchpad, supported: RemoteInputPlugin.supported) ?? "Pointer, keys, and slides",
+                                 line: offLine(touchpad, devices: devices, scope: scope, supported: RemoteInputPlugin.supported) ?? "Pointer, keys, and slides",
                                  enabled: ToolTarget.ready(touchpad)) {
                 ToolTarget.run(touchpad, title: "Control the pointer of", ask: $ask) { d in TouchpadWindows.shared.open(d, app: model) }
             })
@@ -118,9 +116,9 @@ struct ControlView: View {
 
     /// The streams of this Mac: the microphone, the webcam, and the screen
     /// mirror. The webcam and the mirror share 1 page.
-    private func streamTools() -> [GridTool] {
-        let mic = ToolTarget.of(model, can: { $0.isFlux })
-        let stream = ToolTarget.of(model)
+    private func streamTools(devices: [DeviceSnapshot], scope: String?) -> [GridTool] {
+        let mic = Inbox.target(scope: scope, devices: devices, can: { $0.isFlux })
+        let stream = Inbox.target(scope: scope, devices: devices, can: { $0.isFlux })
         var list: [GridTool] = []
         if model.core.plugin(MicPlugin.self) != nil {
             list.append(GridTool(id: "mic", icon: "mic", title: "Mic", line: "Use this Mac as a microphone", enabled: ToolTarget.ready(mic), small: true) {
@@ -142,21 +140,21 @@ struct ControlView: View {
 
     /// "Off on <computer>" when the 1 online computer in scope that has the
     /// feature turned it off, else nil.
-    private func offLine(_ target: ActionTarget, supported: (DeviceSnapshot) -> Bool) -> String? {
+    private func offLine(_ target: ActionTarget, devices: [DeviceSnapshot], scope: String?, supported: (DeviceSnapshot) -> Bool) -> String? {
         guard !ToolTarget.ready(target) else { return nil }
-        let off = model.connectedPaired.filter { (model.scope == nil || $0.id == model.scope) && supported($0) }
+        let off = devices.filter { $0.paired && $0.online && (scope == nil || $0.id == scope) && supported($0) }
         return off.count == 1 ? "Off on \(off[0].name)" : nil
     }
 
-    private func desktopLine(_ target: ActionTarget, input: RemoteInputPlugin?) -> String {
-        if let off = offLine(target, supported: DesktopPlugin.supported) { return off }
+    private func desktopLine(_ target: ActionTarget, devices: [DeviceSnapshot], scope: String?, input: RemoteInputPlugin?) -> String {
+        if let off = offLine(target, devices: devices, scope: scope, supported: DesktopPlugin.supported) { return off }
         if let d = ToolTarget.single(target), input?.model.isOn(d.id) != true { return "View only" }
         return "See and use the screen"
     }
 
     /// "Workspace 2 · 3 windows" of the computer in scope while the panel knows it, else the default line.
-    private func omarchyLine() -> String {
-        guard let id = model.scope, let s = model.core.plugin(DesktopPlugin.self)?.model.shortcuts[id], s.loaded, s.active > 0 else {
+    private func omarchyLine(scope: String?) -> String {
+        guard let id = scope, let s = model.core.plugin(DesktopPlugin.self)?.model.shortcuts[id], s.loaded, s.active > 0 else {
             return "Workspaces, windows, and key bindings"
         }
         let n = s.windows.map { _ in s.activeWindows.count } ?? s.workspaces.first { $0.id == s.active }?.windows ?? 0

@@ -235,7 +235,7 @@ private fun ComputerCard(d: DeviceUi, onWifi: Boolean, inScope: Boolean, onScope
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(7.dp), verticalAlignment = Alignment.CenterVertically) {
                     if (d.online) Dot(Tn.green, 8.dp) else RingMark()
-                    T(linkLine(d, onWifi), size = 13, color = Tn.sub)
+                    T(linkLine(d, onWifi) + if (d.clipboardOnly) " · Clipboard only" else "", size = 13, color = Tn.sub)
                 }
                 // The address helps with network and Tailscale problems.
                 val battery = d.battery?.let { "battery $it%" + if (d.charging) ", charging" else "" }
@@ -303,7 +303,7 @@ internal fun AvailableRow(d: DeviceUi, onPair: () -> Unit) {
         Sym(Ic.add, tint = Tn.yellow, size = 24.dp)
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             T(d.name, size = 16, weight = FontWeight.SemiBold)
-            T("Tap to pair", size = 13, color = Tn.yellow)
+            T(if (d.clipboardOnly) "Pair for clipboard only" else "Tap to pair", size = 13, color = Tn.yellow)
         }
     }
 }

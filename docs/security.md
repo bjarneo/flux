@@ -93,6 +93,11 @@ So turn on `remote_input`, `remote_desktop`, `herdr_control`, and `herdr_termina
 
 ## What a device sends to the computer
 
+A [direct Android and Mac pairing](macos.md#pair-android-for-clipboard-sharing) has a separate certificate pin on each device.
+It shares clipboard text and images only. It cannot access the other features of a paired Omarchy computer.
+The Omarchy access switches do not control this connection. Turn off **Sync clipboard** on either device to stop automatic sync, or unpair to remove access.
+A manual **Send** from a chat can send a private copy deliberately. Check the destination first.
+
 Flux for Android has 6 switches that share data of the device with the computers.
 They are in **Settings** in the groups **Send to the computers** and **This phone on the computer**:
 

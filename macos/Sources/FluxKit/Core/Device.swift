@@ -80,7 +80,9 @@ public final class Device: @unchecked Sendable {
     /// with an unpair, so only pair packets go to an unpaired device.
     @discardableResult
     public func send(_ p: Packet) -> Bool {
-        if !paired && p.type != PacketType.pair { return false }
+        guard (paired || p.type == PacketType.pair), identity.permits(p.type) else { return false }
+        if identity.directClipboard, Identity.clipboardTypes.contains(p.type),
+           let text = p.string("content"), text.utf8.count > ClipboardPlugin.androidTextLimit { return false }
         guard let l = link, l.isOpen else { return false }
         l.send(p)
         return true
@@ -255,7 +257,8 @@ public final class Device: @unchecked Sendable {
             type: identity.deviceType,
             certificate: Data(cert).base64EncodedString(),
             lastIp: link?.address ?? "",
-            isFlux: identity.isFlux
+            isFlux: identity.isFlux,
+            clipboardOnly: identity.directClipboard
         ))
         core.toast(saved ? "Paired with \(name)" : "Paired with \(name), but Flux cannot save the pairing. Pair again after Flux restarts")
         core.onPaired(self)
@@ -303,6 +306,7 @@ public struct DeviceSnapshot: Sendable, Identifiable, Equatable {
     public var type: String
     public var ip: String
     public var isFlux: Bool
+    public var clipboardOnly: Bool { !isFlux }
     public var paired: Bool
     public var online: Bool
     public var pairState: PairState

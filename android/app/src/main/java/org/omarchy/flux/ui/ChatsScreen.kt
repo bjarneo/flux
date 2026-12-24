@@ -304,7 +304,7 @@ private fun ChatsTopBar(
                 }
                 if (paired) BarKey(if (searching) Ic.close else Ic.search, if (searching) "Close the search" else "Search", onClick = onSearch)
                 BarKey(Ic.settings, "Settings", onClick = onSettings)
-                if (paired) BarKey(Ic.add, "New agent or terminal", fill = true, onClick = onNew)
+                if (devices.any { it.paired && !it.clipboardOnly }) BarKey(Ic.add, "New agent or terminal", fill = true, onClick = onNew)
             }
             if (stacked) ScopeChip(devices, scope, onScope, Modifier.padding(horizontal = TiledGutter), onUnpair = onUnpair)
         }

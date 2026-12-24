@@ -111,11 +111,12 @@ public final class FluxCore: @unchecked Sendable {
         trust = TrustStore(url: paths.data.appendingPathComponent("trusted.json"))
         for t in trust.all() {
             let identity = Identity(deviceId: t.id, deviceName: t.name, deviceType: t.type, protocolVersion: protocolVersion,
-                                    incoming: t.isFlux ? [PacketType.fluxTunnel] : [], outgoing: [])
-            // Older versions paired with any device, for example phones and
-            // other Macs. Drop those pairings.
-            guard identity.isFlux else {
-                FluxLog.core.info("removed the pairing with \(t.name, privacy: .public), which is not an Omarchy computer")
+                                    incoming: t.isFlux ? [PacketType.fluxTunnel] : Identity.clipboardTypes,
+                                    outgoing: t.clipboardOnly ? Identity.clipboardTypes : [],
+                                    app: t.clipboardOnly ? "android" : "", directClipboard: t.clipboardOnly)
+            // Never revive an old, unrestricted phone pairing.
+            guard identity.admitted() != nil else {
+                FluxLog.core.info("removed the pairing with \(t.name, privacy: .public), which is not a supported peer")
                 trust.remove(t.id)
                 continue
             }
@@ -207,7 +208,8 @@ public final class FluxCore: @unchecked Sendable {
     public func identity(tcpPort: Int) -> Identity {
         Identity(deviceId: local.deviceId, deviceName: deviceName, deviceType: Self.deviceType, protocolVersion: protocolVersion,
                  incoming: incomingCapabilities, outgoing: outgoingCapabilities, tcpPort: tcpPort,
-                 app: Self.appName, appVersion: Self.appVersion)
+                 app: Self.appName, appVersion: Self.appVersion,
+                 directClipboard: FluxPlatform.current == .mac && plugin(ClipboardPlugin.self) != nil)
     }
 
     /// The version of this app, from CFBundleShortVersionString. The build
@@ -364,8 +366,8 @@ public final class FluxCore: @unchecked Sendable {
     }
 
     fileprivate func attach(_ link: Link) {
-        guard link.identity.isFlux else {
-            FluxLog.core.info("closed the link from \(link.identity.deviceName, privacy: .public), which is not an Omarchy computer")
+        guard let peer = link.identity.admitted() else {
+            FluxLog.core.info("closed the link from \(link.identity.deviceName, privacy: .public), which is not a supported peer")
             link.close()
             return
         }
@@ -384,17 +386,23 @@ public final class FluxCore: @unchecked Sendable {
                 return
             }
             let existing = devices[id]
+            // A pin authorizes one role. A reconnect must never turn a
+            // clipboard pairing into a full computer pairing.
+            if let existing, existing.identity.directClipboard != peer.directClipboard {
+                link.close()
+                return
+            }
             let old = existing?.link
             let d: Device
             if let existing {
                 d = existing
             } else {
                 evictUnpairedLink()
-                d = Device(core: self, identity: link.identity)
+                d = Device(core: self, identity: peer)
                 devices[id] = d
                 order.append(id)
             }
-            d.identity = link.identity
+            d.identity = peer
             // A pairing is bound to the link on which it started. fluxd ends
             // its side when a new link replaces that link, so this side ends
             // too, before the new link can accept it.
@@ -525,7 +533,7 @@ public final class FluxCore: @unchecked Sendable {
             d.link = nil
             if d.pairState == .requested || d.pairState == .incoming { d.pairState = .none }
             if d.paired {
-                for p in plugins { p.onDisconnected(d) }
+                for p in activePlugins(d) { p.onDisconnected(d) }
             } else if devices[d.id] === d {
                 devices.removeValue(forKey: d.id)
                 order.removeAll { $0 == d.id }
@@ -609,12 +617,13 @@ public final class FluxCore: @unchecked Sendable {
 
     public func connectedPaired() -> [Device] { lock.withLock { order.compactMap { devices[$0] }.filter { $0.paired && $0.online } } }
 
+    /// Exclude clipboard-only peers from other plugins, including photo sync.
     /// The IDs of the connected, paired devices, and with `accepting` only
     /// those that accept the packet type. It reads the devices under the lock.
-    public func connectedPairedIds(accepting type: String? = nil) -> [String] {
+    public func connectedPairedIds(accepting type: String? = nil, includeClipboardOnly: Bool = false) -> [String] {
         lock.withLock {
             order.compactMap { devices[$0] }
-                .filter { d in d.paired && d.online && (type.map { d.accepts($0) } ?? true) }
+                .filter { d in d.paired && d.online && (includeClipboardOnly || !d.identity.directClipboard) && (type.map { d.accepts($0) } ?? true) }
                 .map(\.id)
         }
     }
@@ -633,18 +642,32 @@ public final class FluxCore: @unchecked Sendable {
             FluxLog.core.debug("ignored \(p.type, privacy: .public) from unpaired \(d.name, privacy: .public)")
             return
         }
+        if d.identity.directClipboard, p.type == PacketType.identity {
+            // A settings change can only update clipboard capabilities.
+            if let peer = Identity.from(p)?.admitted(), peer.deviceId == d.id, peer.directClipboard {
+                d.identity.incoming = peer.incoming
+                d.identity.outgoing = peer.outgoing
+                publish()
+            }
+            return
+        }
+        guard d.identity.permits(p.type) else { return }
         for plugin in routes[p.type] ?? [] { plugin.handle(p, from: d) }
     }
 
     func onPaired(_ d: Device) { onConnected(d) }
 
     func didUnpair(_ d: Device) {
-        for p in plugins { p.onDisconnected(d) }
+        for p in activePlugins(d) { p.onDisconnected(d) }
     }
 
-    /// Tells every plugin that a paired device is ready.
+    private func activePlugins(_ d: Device) -> [FluxPlugin] {
+        d.identity.directClipboard ? (routes[PacketType.clipboard] ?? []) : plugins
+    }
+
+    /// Tells the permitted plugins that a paired device is ready.
     private func onConnected(_ d: Device) {
-        for p in plugins { p.onConnected(d) }
+        for p in activePlugins(d) { p.onConnected(d) }
     }
 
     func notifyPairRequest(_ d: Device) {
@@ -684,7 +707,7 @@ public final class FluxCore: @unchecked Sendable {
     /// failed.
     public func sendFlushed(_ p: Packet, to id: String) async -> Bool {
         let link = lock.withLock { () -> Link? in
-            guard let d = devices[id], d.paired, let l = d.link, l.isOpen else { return nil }
+            guard let d = devices[id], d.paired, d.identity.permits(p.type), let l = d.link, l.isOpen else { return nil }
             return l
         }
         guard let link else { return false }

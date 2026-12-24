@@ -570,7 +570,7 @@ fun FluxRoot(activity: MainActivity) {
         }
         if (out != null && outDevice != null) {
             TiledPairSheet(
-                outDevice.name, out.key, waiting = out.sent,
+                outDevice.name, out.key, waiting = out.sent, clipboardOnly = outDevice.clipboardOnly,
                 onCancel = {
                     if (out.sent) FluxCore.cancelPair(out.deviceId)
                     outgoing = null
@@ -582,7 +582,7 @@ fun FluxRoot(activity: MainActivity) {
             )
         } else {
             state.devices.firstOrNull { it.pairState == PairState.Incoming }?.let { d ->
-                TiledPairSheet(d.name, d.pairKey, waiting = false, onCancel = { FluxCore.cancelPair(d.id) }, onPair = { FluxCore.acceptPair(d.id) })
+                TiledPairSheet(d.name, d.pairKey, waiting = false, clipboardOnly = d.clipboardOnly, onCancel = { FluxCore.cancelPair(d.id) }, onPair = { FluxCore.acceptPair(d.id) })
             }
         }
         // A stream request waits while a pairing sheet shows.

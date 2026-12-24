@@ -18,6 +18,7 @@ data class TrustedDevice(
     val lastIp: String = "",
     /** The network cards that can wake the computer, from its flux.wake packet. */
     val wake: List<WakeTarget> = emptyList(),
+    val clipboardOnly: Boolean = false,
 ) {
     fun cert(): X509Certificate = parseCertificate(Base64.decode(certificate, Base64.NO_WRAP))
 }

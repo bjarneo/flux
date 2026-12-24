@@ -124,6 +124,31 @@ public final class PayloadServer: Sendable {
         self.waiter = waiter
     }
 
+    /// Fetch a payload offered by Android. Only the address of the current
+    /// link and a Flux payload port are eligible. As on the listener, the
+    /// stream is unavailable until the peer presents the pinned certificate.
+    static func connect(tls: FluxTLS, expected: [UInt8], address: String, port: Int) async throws -> TLSStream {
+        guard payloadPorts.contains(port) else { throw FluxError("invalid payload port") }
+        let target = try SocketAddress(ipAddress: address, port: port)
+        let group = MultiThreadedEventLoopGroup.singleton
+        let waiter = PayloadWaiter(promise: group.next().makePromise(of: TLSStream.self))
+        do {
+            let ch = try await ClientBootstrap(group: group)
+                .connectTimeout(.seconds(5))
+                .channelInitializer { ch in
+                    ch.eventLoop.makeCompletedFuture {
+                        try ch.pipeline.syncOperations.addHandler(try tls.clientHandler())
+                        try ch.pipeline.syncOperations.addHandler(PayloadGate(expected: expected, waiter: waiter))
+                    }
+                }.connect(to: target).get()
+            ch.closeFuture.whenComplete { _ in waiter.end(FluxError("payload connection closed")) }
+            return try await waiter.future.get()
+        } catch {
+            waiter.end(error)
+            throw error
+        }
+    }
+
     /// Opens a listener on the first free port in the payload range.
     public static func open(tls: FluxTLS, expected: [UInt8], ports: ClosedRange<Int> = payloadPorts) async throws -> PayloadServer {
         let group = MultiThreadedEventLoopGroup.singleton

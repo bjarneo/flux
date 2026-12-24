@@ -123,6 +123,11 @@ class InboxModelTest {
         // With all computers in scope, the user picks from each online computer.
         assertEquals(Target.Ask(listOf(a, b)), newAgentTarget(null, listOf(a, b, off)))
         assertEquals(Target.None(null), newAgentTarget(null, listOf(off)))
+        // A clipboard-only Mac is never an agent target, even when it is in scope.
+        val mac = device("mac").copy(clipboardOnly = true)
+        assertEquals(Target.One(a), newAgentTarget(null, listOf(a, mac)))
+        assertEquals(Target.One(a), newAgentTarget("mac", listOf(a, mac)))
+        assertEquals(Target.None(null), newAgentTarget(null, listOf(mac)))
     }
 
     @Test

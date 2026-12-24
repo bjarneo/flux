@@ -13,7 +13,10 @@ import SwiftUI
 /// "2 of 3 online" for the paired computers, or "" when none is paired.
 @MainActor
 func onlineText(_ model: AppModel) -> String {
-    let paired = model.paired
+    onlineText(model.paired)
+}
+
+func onlineText(_ paired: [DeviceSnapshot]) -> String {
     guard !paired.isEmpty else { return "" }
     return "\(paired.filter(\.online).count) of \(paired.count) online"
 }
@@ -21,7 +24,11 @@ func onlineText(_ model: AppModel) -> String {
 /// The name of the computer in scope, or "all computers".
 @MainActor
 func scopeName(_ model: AppModel) -> String {
-    model.pairedDevice(model.scope)?.name ?? "all computers"
+    scopeName(model.paired, scope: model.scope)
+}
+
+func scopeName(_ paired: [DeviceSnapshot], scope: String?) -> String {
+    paired.first(where: { $0.id == scope })?.name ?? "all computers"
 }
 
 /// The parts of a context line that are not empty, joined with " · ".
@@ -107,14 +114,16 @@ struct PillStrip<Content: View>: View {
 /// dimmed and does not take the scope. The battery shows as a dot and a
 /// number.
 struct ComputerPills: View {
+    var devices: [DeviceSnapshot]? = nil
     @Environment(AppModel.self) private var model
     @Environment(\.tn) private var tn
 
     var body: some View {
+        let paired = devices ?? model.paired
         let batteries = model.core.plugin(BatteryPlugin.self)?.model.computers ?? [:]
-        if !model.paired.isEmpty {
+        if !paired.isEmpty {
             PillStrip {
-                ForEach(model.paired) { d in
+                ForEach(paired) { d in
                     let on = model.scope == d.id
                     let battery = d.online ? batteries[d.id] : nil
                     StripPill(label: d.name, selected: on, meta: d.online ? battery.map { "\($0.charge)%" } ?? "" : "offline",

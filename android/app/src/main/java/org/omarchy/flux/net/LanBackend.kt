@@ -258,7 +258,7 @@ class LanBackend(
     private fun onDatagram(dp: DatagramPacket, byDevice: HashMap<String, Long>, bySource: HashMap<InetAddress, Long>) {
         val line = String(dp.data, dp.offset, dp.length, Charsets.UTF_8)
         val id = Packet.parse(line)?.let { Identity.from(it) } ?: return
-        if (id.deviceId == local.deviceId || id.tcpPort !in TCP_PORTS) return
+        if (id.deviceId == local.deviceId || id.tcpPort !in TCP_PORTS || id.admitted() == null) return
         val address = dp.address ?: return
         if (address.isMulticastAddress || address.isAnyLocalAddress) return
         if (callbacks.hasLink(id.deviceId)) return

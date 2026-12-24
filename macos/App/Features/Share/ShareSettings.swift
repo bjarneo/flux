@@ -34,7 +34,7 @@ struct ShareSettings: View {
             } header: {
                 Text("Clipboard")
             } footer: {
-                Text("Text that you copy goes to your connected computers, and text that they copy comes here. A copy while no computer is connected goes out when one connects.")
+                Text("Sync text and images with connected devices in both directions. Only text syncs on reconnect.")
             }
         }
         if let capture = model.core.plugin(CaptureWatchPlugin.self) {

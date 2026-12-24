@@ -79,8 +79,10 @@ public struct Identity: Sendable, Equatable {
     /// earlier Flux sends neither.
     public var app: String
     public var appVersion: String
+    /// Both apps must offer the restricted Mac–Android clipboard link.
+    public var directClipboard = false
 
-    public init(deviceId: String, deviceName: String, deviceType: String, protocolVersion: Int, incoming: [String], outgoing: [String], tcpPort: Int = 0, app: String = "", appVersion: String = "") {
+    public init(deviceId: String, deviceName: String, deviceType: String, protocolVersion: Int, incoming: [String], outgoing: [String], tcpPort: Int = 0, app: String = "", appVersion: String = "", directClipboard: Bool = false) {
         self.deviceId = deviceId
         self.deviceName = deviceName
         self.deviceType = deviceType
@@ -90,6 +92,7 @@ public struct Identity: Sendable, Equatable {
         self.tcpPort = tcpPort
         self.app = app
         self.appVersion = appVersion
+        self.directClipboard = directClipboard
     }
 
     /// Returns the identity packet. Only the UDP broadcast carries tcpPort.
@@ -107,6 +110,7 @@ public struct Identity: Sendable, Equatable {
         if withPort && tcpPort > 0 { body["tcpPort"] = tcpPort }
         if !app.isEmpty { body["app"] = app }
         if !appVersion.isEmpty { body["appVersion"] = appVersion }
+        if directClipboard { body["directClipboard"] = true }
         if let target {
             body["targetDeviceId"] = target.deviceId
             body["targetProtocolVersion"] = target.protocolVersion
@@ -116,10 +120,33 @@ public struct Identity: Sendable, Equatable {
 
     /// True when the peer is an Omarchy computer that runs fluxd. fluxd is a
     /// desktop or laptop that accepts flux.tunnel. Flux for Android also
-    /// accepts flux.tunnel, but it is a phone or tablet. The Mac is a remote
-    /// for Omarchy, so it connects and pairs only with these peers.
+    /// accepts flux.tunnel, but it is a phone or tablet.
     public var isFlux: Bool {
         (deviceType == "desktop" || deviceType == "laptop") && incoming.contains(PacketType.fluxTunnel)
+    }
+
+    static let clipboardTypes = [PacketType.clipboard, PacketType.clipboardConnect]
+
+    /// Use the authenticated identity for admission. Never expose the phone's
+    /// other capabilities to plugins or feature pickers.
+    func admitted(on platform: FluxPlatform = .current) -> Identity? {
+        if isFlux && !directClipboard { return self }
+        guard platform == .mac, directClipboard, protocolVersion == FluxKit.protocolVersion,
+              app == "android" || app == "android-debug",
+              deviceType == "phone" || deviceType == "tablet",
+              Self.clipboardTypes.allSatisfy({ incoming.contains($0) && outgoing.contains($0) }) else { return nil }
+        var peer = self
+        peer.incoming = incoming.filter(Self.isClipboard)
+        peer.outgoing = outgoing.filter(Self.isClipboard)
+        return peer
+    }
+
+    static func isClipboard(_ type: String) -> Bool {
+        clipboardTypes.contains(type) || type == PacketType.fluxClipboardImage
+    }
+
+    func permits(_ type: String) -> Bool {
+        !directClipboard || type == PacketType.pair || type == PacketType.identity || Self.isClipboard(type)
     }
 
     /// Parses an identity packet. It returns nil for a packet without a
@@ -136,7 +163,8 @@ public struct Identity: Sendable, Equatable {
             outgoing: p.strings("outgoingCapabilities"),
             tcpPort: p.int("tcpPort") ?? 0,
             app: p.string("app") ?? "",
-            appVersion: p.string("appVersion") ?? ""
+            appVersion: p.string("appVersion") ?? "",
+            directClipboard: p.bool("directClipboard") == true
         )
     }
 }

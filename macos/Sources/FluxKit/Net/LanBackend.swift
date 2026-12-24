@@ -282,7 +282,7 @@ public final class LanBackend: @unchecked Sendable {
 
     func onDatagram(_ data: ByteBuffer, from address: SocketAddress) {
         guard isRunning, let p = Packet.parse(Data(data.readableBytesView)), let id = Identity.from(p),
-              id.deviceId != localDeviceId, id.isFlux, let ip = address.ipAddress,
+              id.deviceId != localDeviceId, id.admitted() != nil, let ip = address.ipAddress,
               Self.dialAllowed(ip: ip, port: id.tcpPort, config: config),
               let delegate, delegate.dialsFrom(deviceId: id.deviceId), !delegate.hasLink(deviceId: id.deviceId) else { return }
         let now = Date()
@@ -292,7 +292,14 @@ public final class LanBackend: @unchecked Sendable {
             s.lastAttempt[id.deviceId] = now
             return true
         }
-        if allowed { connect(host: ip, port: id.tcpPort, udpIdentity: id) }
+        guard allowed else { return }
+        if id.directClipboard {
+            // Android always dials. Answer its scan or reconnect announcement
+            // without racing a second TCP link against an open pairing.
+            announceTo(ip)
+        } else {
+            connect(host: ip, port: id.tcpPort, udpIdentity: id)
+        }
     }
 
     /// Reports whether a UDP identity may make this device dial the port.

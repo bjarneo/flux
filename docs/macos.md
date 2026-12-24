@@ -2,7 +2,7 @@
 
 [Documentation index](README.md)
 
-Flux for macOS connects a Mac to an Omarchy computer that runs `fluxd`.
+Flux for macOS connects a Mac to an Omarchy computer that runs `fluxd`. It can also share a clipboard directly with Android.
 The Mac takes the place of the Android phone: it uses Flux protocol version 8 and pairs, shares, and streams the same way.
 The app requires macOS 14 or later.
 
@@ -115,22 +115,37 @@ When another app holds UDP port 12100, **Settings > General** shows a warning.
 Flux then still announces itself, and computers can connect.
 It appears on the computer as `laptop` when it has a battery and `desktop` otherwise.
 
-The Mac is a remote for Omarchy computers.
-It connects and pairs only with a computer that runs `fluxd`.
-It ignores phones, tablets, and other Macs, and it removes old pairings with them when it starts.
-
 Flux searches the network for 10 seconds when it starts.
 It does not search all the time.
 If **Computers** shows **No computers found**, select **Search again**.
 After the search ends, the Mac still connects to a paired computer when that computer announces itself.
 A computer that is not paired finds the Mac through Bonjour, and `fluxd` then connects to the Mac.
 
+## Pair Android for clipboard sharing
+
+The Mac and Android can exchange text and images with Omarchy turned off.
+For all six directions, pair each device with the other two. Keep the two existing Omarchy pairings.
+
+1. Use versions of Flux with direct clipboard support on both the Mac and Android. Connect them to the same local network.
+2. Open Flux on Android and keep it on screen. On the Mac, open **Computers** and choose **Search again**. If needed, tap **Scan again** in **Computers** on Android.
+3. Under **Available**, choose the phone marked **Pair for clipboard only**, then **Pair…** and **Send request**. You can also start from Android.
+4. Compare all 16 characters on both screens. Accept on the receiving device only if they match.
+5. Turn on **Sync clipboard** on both devices. On the Mac it is under **Settings > Features**.
+
+Copy text or an image on the Mac, then paste on Android. To send a copy from another Android app, tap the **Send clipboard** Quick Settings tile or the action on the Flux notification.
+Android lets Flux read the clipboard automatically only while Flux has focus.
+The tile sends to every connected clipboard peer. To choose just one, open its chat and use **Send** beside the clipboard.
+
+This pairing gives access only to the clipboard. Files, remote control, phone notifications, and approvals still need a separate Omarchy pairing.
+You can unpair either device in **Computers** without changing the Omarchy pairings.
+If the phone is missing, check local network access, Wi-Fi client isolation and the UDP port warning in **Settings > General**. Both apps need to reach each other directly.
+
 ## Features
 
 | Feature | Mac behavior |
 | --- | --- |
 | Files, text, and links | Send from the chat of a computer in **Chats**, a drop on that chat or the Dock icon, **Open With**, or **Services > Send to Flux**. Received files go to `~/Downloads` or the folder in Settings, with the quarantine mark of a download, so Gatekeeper checks them when you open them. Flux refuses a file that leaves less than 256 MB free. A received file or link shows in a notification, and it opens only after a click. Flux never opens a received file by itself. |
-| Clipboard | Syncs text both ways by itself, also while the window is closed. A copy while no computer is connected goes out when a computer connects. Password manager entries are not synced automatically. Images do not sync to or from the Mac. See [Clipboard](#clipboard). |
+| Clipboard | Syncs text and images in both directions, also while the window is closed. Only text syncs on reconnect. Password manager entries marked as private stay local during automatic sync. See [Clipboard](#clipboard). |
 | Screenshots and photos | **Send new screenshots** watches the macOS screenshot folder. **Send new photos** sends new photos from the Photos library and needs full Photos access. 1 scan sends at most 50 images. The rest go with the next scan, for example after the next new image or the next connect. While **Send new screenshots** is on, the tray of a computer chat shows the 4 newest screenshots. |
 | Media | Controls the computer's players. The computer does not control the players on the Mac. The [audio outputs](features.md#audio-outputs) and the [phone as speaker](camera.md#phone-as-speaker) are only in Flux for Android. |
 | Commands | Lists and runs the commands configured on the computer. |
@@ -329,13 +344,17 @@ The theme engine is in `macos/Sources/FluxKit/Theme`.
 
 ## Clipboard
 
-Each copy on the Mac reaches the clipboard of the Omarchy computer without a click.
-Keep **Sync clipboard** on in **Settings > Features**, and keep `auto_clipboard = true` on the computer.
-Both are on by default.
+Keep **Sync clipboard** on in **Settings > Features**. For the Omarchy link, also keep `auto_clipboard = true` and allow clipboard sync for the device.
+The [direct Android link](#pair-android-for-clipboard-sharing) works independently of those Omarchy settings.
+
+Flux sends PNG, JPEG, GIF and WebP images up to 16 MiB. Mac apps often copy TIFF, which Flux converts to PNG.
+Text takes priority when a copy has both text and an image. Copy an image itself instead of a file in Finder.
+Images go to connected devices only. To send one after reconnecting, use **Send** in the chat.
+Android accepts text up to 256 KiB. The Mac accepts text up to 1 MiB from Android.
 
 - While a paired computer is connected, Flux checks the clipboard every 0.5 seconds and sends each new copy.
 - While no computer is connected, Flux reads only the change count every 2 seconds. It keeps the time of a new copy and does not read the copy. A copy from the last 0.5 seconds before the last link drops also keeps its time.
-- When a computer connects, the Mac and the computer compare the times of their last copies. The newer copy goes on both clipboards.
+- When a computer connects, the Mac and the computer compare the times of their last text copies. The newer copy goes on both clipboards.
 - Flux skips the copies that password managers mark as concealed, transient, or generated.
 - Text that a computer put on the clipboard does not go back to that computer. This is also true when the computer connects again.
 

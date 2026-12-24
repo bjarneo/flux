@@ -129,7 +129,7 @@ object FluxCore {
         settings = Settings(app)
         // The trust store holds only entries with a readable certificate.
         for (t in trust.all()) {
-            val identity = Identity(t.id, t.name, t.type, 8, emptyList(), emptyList())
+            val identity = Identity(t.id, t.name, t.type, 8, emptyList(), emptyList(), directClipboard = t.clipboardOnly)
             val d = Device(this, identity)
             d.pairState = PairState.Paired
             d.lastIp = t.lastIp
@@ -205,7 +205,7 @@ object FluxCore {
      */
     fun sendIdentity() {
         val p = identity(0).toPacket()
-        connectedPaired().forEach { it.send(p) }
+        connectedPaired(includeClipboardOnly = true).forEach { it.send(p) }
     }
 
     // ---------------------------------------------------------------- network
@@ -297,6 +297,13 @@ object FluxCore {
             }
             val id = link.identity.deviceId
             val existing = devices[id]
+            val peer = link.identity.admitted()
+            // The pinned certificate cannot change the permissions of an
+            // existing pairing, even when it reconnects as another app.
+            if (peer == null || (existing != null && existing.identity.directClipboard != peer.directClipboard)) {
+                link.close()
+                return@locked
+            }
             val pinned = trust.get(id)?.let { trust.certificate(id) }
             val pairing = existing?.pairCertificate?.takeIf { existing.pairing }
             if (!linkAllowed(link.peerCertificate.encoded, trust.get(id) != null, pinned?.encoded, pairing?.encoded)) {
@@ -316,8 +323,8 @@ object FluxCore {
                 existing.dropPairing()
                 toast("Pairing with ${link.identity.deviceName} stopped: the connection changed. Pair again")
             }
-            val d = existing ?: Device(this, link.identity).also { devices[id] = it }
-            d.identity = link.identity
+            val d = existing ?: Device(this, peer).also { devices[id] = it }
+            d.identity = peer
             d.link = link
             // The terminal stream belongs to the link that opened it, and
             // the computer ends it with that link. Drop the session of a
@@ -373,7 +380,7 @@ object FluxCore {
      * a session log can have 512 KB, so their parse runs before the core lock, and only for a paired device.
      */
     private fun receive(d: Device, link: Link, p: Packet) {
-        val paired = synchronized(lock) { d.link === link && d.paired }
+        val paired = synchronized(lock) { d.link === link && d.paired && !d.identity.directClipboard }
         val output = herdrOutputOf(paired, p)
         val log = agentLogOf(paired, p)
         locked {
@@ -496,7 +503,9 @@ object FluxCore {
 
     fun device(id: String): Device? = synchronized(lock) { devices[id] }
 
-    fun connectedPaired(): List<Device> = synchronized(lock) { devices.values.filter { it.paired && it.online } }
+    fun connectedPaired(includeClipboardOnly: Boolean = false): List<Device> = synchronized(lock) {
+        devices.values.filter { it.paired && it.online && (includeClipboardOnly || !it.identity.directClipboard) }
+    }
 
     /** True when the phone is paired with at least 1 computer, online or not. */
     fun hasPaired(): Boolean = synchronized(lock) { devices.values.any { it.paired } }
@@ -514,7 +523,15 @@ object FluxCore {
             d.refuseUnpaired()
             return
         }
-        Plugins.handle(this, d, p)
+        if (d.identity.directClipboard && p.type == Types.IDENTITY) {
+            // Only the clipboard capabilities may change on a live link.
+            val peer = Identity.from(p)?.admitted() ?: return
+            if (peer.deviceId == d.id && peer.directClipboard) {
+                d.identity = d.identity.copy(incoming = peer.incoming, outgoing = peer.outgoing)
+            }
+            return
+        }
+        if (d.identity.permits(p.type)) Plugins.handle(this, d, p)
     }
 
     fun onPaired(d: Device) {
@@ -608,6 +625,7 @@ object FluxCore {
     }
 
     fun setSyncClipboard(on: Boolean) {
+        if (!on) ClipImage.supersede()
         settings.syncClipboard = on
         sendIdentity()
         publish()

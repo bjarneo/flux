@@ -31,8 +31,7 @@ data class Packet(
     val id: Long = System.currentTimeMillis(),
     val payloadSize: Long = 0,
     /**
-     * The port of the payload server of this phone. Only packets that this
-     * phone sends carry it, and the computer connects to the port.
+     * The port of a payload server on the sender. A Mac can offer a clipboard image.
      */
     val payloadPort: Int = 0,
     /**
@@ -75,8 +74,7 @@ data class Packet(
     companion object {
         /**
          * Parses one packet line. It returns null for a line that is not a
-         * packet. The computer sends each payload through a tunnel, so the
-         * parse ignores a payload port. An Error, for example an
+         * packet. Only clipboard images from a Mac can use a payload port. An Error, for example an
          * OutOfMemoryError, goes to the caller, so that the link closes.
          */
         fun parse(line: String): Packet? {
@@ -91,7 +89,8 @@ data class Packet(
             val size = (obj["payloadSize"] as? JsonPrimitive)?.longOrNull ?: 0L
             val info = obj["payloadTransferInfo"] as? JsonObject
             val tunnel = (info?.get("tunnel") as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotEmpty() }
-            return Packet(type, body, id, size, payloadTunnel = tunnel)
+            val port = if (type == Types.FLUX_CLIPBOARD_IMAGE) (info?.get("port") as? JsonPrimitive)?.intOrNull ?: 0 else 0
+            return Packet(type, body, id, size, payloadPort = port, payloadTunnel = tunnel)
         }
 
         /** Builds a packet from a map of simple values. */

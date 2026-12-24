@@ -15,6 +15,8 @@ struct ChatStatus: Equatable {
     let connecting: String?
     /// The computer that paired in the last 6 seconds, in its own chat.
     let pairedName: String?
+    /// True when the newly paired device shares only the clipboard.
+    var pairedClipboardOnly = false
 
     /// "omarchy is not reachable." or the form for more computers.
     var offlineLine: String? {
@@ -44,7 +46,8 @@ struct ChatStatus: Equatable {
         return ChatStatus(inList: false,
                           offline: away && !model.connecting ? [device.name] : [],
                           connecting: away && model.connecting ? device.name : nil,
-                          pairedName: model.newlyPairedId == device.id ? device.name : nil)
+                          pairedName: model.newlyPairedId == device.id ? device.name : nil,
+                          pairedClipboardOnly: device.clipboardOnly)
     }
 }
 
@@ -71,9 +74,11 @@ struct ChatNotices: View {
                 .accessibilityElement(children: .combine)
             }
             if let name = status.pairedName {
-                NoticeRow(icon: "checkmark.circle", ink: tn.green, text: "\(name) is paired. Its files, clips, and approvals show here.")
+                let text = status.pairedClipboardOnly
+                    ? "\(name) is paired. Its clips show here."
+                    : "\(name) is paired. Its files, clips, and approvals show here."
+                NoticeRow(icon: "checkmark.circle", ink: tn.green, text: text)
                     .onAppear {
-                        let text: String = "\(name) is paired. Its files, clips, and approvals show here."
                         AccessibilityNotification.Announcement(text).post()
                     }
             }

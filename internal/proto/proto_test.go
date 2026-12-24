@@ -271,3 +271,27 @@ func TestIdentityApp(t *testing.T) {
 		t.Fatalf("an identity without app fields: %s", b)
 	}
 }
+
+// Android and macOS offer a separate direct connection. The extra identity
+// field must leave their ordinary clipboard capabilities visible to fluxd.
+func TestDirectClipboardIdentity(t *testing.T) {
+	for _, app := range []string{"android", "android-debug", "macos"} {
+		packet := New(TypeIdentity, map[string]any{
+			"app": app, "protocolVersion": 8, "directClipboard": true,
+			"incomingCapabilities": []string{"flux.clipboard", "flux.clipboard.connect", "flux.clipboard.image"},
+			"outgoingCapabilities": []string{"flux.clipboard", "flux.clipboard.connect", "flux.clipboard.image"},
+		})
+		var peer Identity
+		if err := packet.Decode(&peer); err != nil {
+			t.Fatal(err)
+		}
+		if peer.App != app || peer.ProtocolVersion != ProtocolVersion {
+			t.Fatalf("unexpected identity %+v", peer)
+		}
+		for _, typ := range []string{TypeClipboard, TypeClipboardConnect, TypeFluxClipboardImage} {
+			if !slices.Contains(peer.IncomingCapabilities, typ) || !slices.Contains(peer.OutgoingCapabilities, typ) {
+				t.Errorf("%s lost %s", app, typ)
+			}
+		}
+	}
+}

@@ -148,7 +148,7 @@ object Android {
      * type of the image, or null when the clipboard holds no image that
      * Flux syncs. Android returns null when the app has no focus.
      */
-    fun clipboardImage(context: Context): Pair<Uri, String>? {
+    fun clipboardImage(context: Context, automatic: Boolean = false): Pair<Uri, String>? {
         val cm = context.getSystemService(ClipboardManager::class.java) ?: return null
         val clip = cm.primaryClip ?: return null
         if (clip.itemCount == 0) return null
@@ -156,6 +156,7 @@ object Android {
         val uri = item.uri ?: return null
         if (item.text != null) return null
         val desc = clip.description
+        if (automatic && sensitive(desc)) return null
         val types = (0 until desc.mimeTypeCount).map { desc.getMimeType(it) } +
             runCatching { context.contentResolver.getType(uri) }.getOrNull()
         val mime = ClipImage.pickType(types) ?: return null
