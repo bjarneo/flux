@@ -125,6 +125,8 @@ sudo flux-cli approve enable polkit-1
 The helper then approves only a polkit request of the same user that the agent runs as.
 Setup copies the vendor polkit file to `/etc/pam.d/polkit-1` when necessary.
 
+For Omarchy systems with the sandboxed `polkit-agent-helper@.service`, the unofficial [flux-ios-approve](https://github.com/muness/flux-ios-approve) add-on bridges polkit to a root socket-activated broker without weakening the polkit sandbox, adds `ntfy.sh` wake alerts to plain `sudo`, and runs iPhone, fingerprint, and password approval in parallel.
+
 ## Optional iPhone wake before sudo
 
 `sudo-phone` is a separate Linux command for an iPhone already enrolled for Flux sudo approval. It sends an ntfy reminder if that phone is offline, then waits up to 30 seconds before starting ordinary `sudo`. If the phone is already connected, it sends nothing. An alert error or a timeout falls back to ordinary `sudo`. Use plain `sudo` to skip the wait.
