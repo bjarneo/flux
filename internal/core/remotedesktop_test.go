@@ -1,6 +1,7 @@
 package core
 
 import (
+	"context"
 	"errors"
 	"os"
 	"path/filepath"
@@ -212,21 +213,29 @@ func TestPickRecorder(t *testing.T) {
 		}
 	}
 	onCPU := desktopRecorder + " on the CPU"
+	origHypr := listHyprMonitors
+	defer func() { listHyprMonitors = origHypr }()
+	noHypr := func(context.Context) ([]monitor, error) { return nil, errors.New("no display") }
+	oneHypr := func(context.Context) ([]monitor, error) { return []monitor{{"eDP-1", 2944, 1912}}, nil }
 	cases := []struct {
 		name, encoder, gpu, cpu, want string
+		hypr                          func(context.Context) ([]monitor, error)
 	}{
-		{"supported GPU", config.EncoderAuto, supported, cpu, desktopRecorder},
-		{"displays off", config.EncoderAuto, displaysOff, cpu, desktopRecorder},
-		{"unsupported GPU", config.EncoderAuto, unsupported, cpu, desktopCPURecorder},
-		{"unsupported GPU without wf-recorder", config.EncoderAuto, unsupported, "", desktopRecorder},
-		{"only wf-recorder", config.EncoderAuto, "", cpu, desktopCPURecorder},
-		{"gpu on an unsupported GPU", config.EncoderGPU, unsupported, cpu, desktopRecorder},
-		{"cpu with both", config.EncoderCPU, supported, cpu, onCPU},
-		{"cpu without wf-recorder", config.EncoderCPU, supported, "", onCPU},
-		{"cpu with only wf-recorder", config.EncoderCPU, "", cpu, desktopCPURecorder},
+		{"supported GPU", config.EncoderAuto, supported, cpu, desktopRecorder, noHypr},
+		{"displays off", config.EncoderAuto, displaysOff, cpu, desktopRecorder, noHypr},
+		{"split DRM auto", config.EncoderAuto, displaysOff, cpu, desktopCPURecorder, oneHypr},
+		{"split DRM cpu", config.EncoderCPU, displaysOff, cpu, desktopCPURecorder, oneHypr},
+		{"unsupported GPU", config.EncoderAuto, unsupported, cpu, desktopCPURecorder, noHypr},
+		{"unsupported GPU without wf-recorder", config.EncoderAuto, unsupported, "", desktopRecorder, noHypr},
+		{"only wf-recorder", config.EncoderAuto, "", cpu, desktopCPURecorder, noHypr},
+		{"gpu on an unsupported GPU", config.EncoderGPU, unsupported, cpu, desktopRecorder, noHypr},
+		{"cpu with both", config.EncoderCPU, supported, cpu, onCPU, noHypr},
+		{"cpu without wf-recorder", config.EncoderCPU, supported, "", onCPU, noHypr},
+		{"cpu with only wf-recorder", config.EncoderCPU, "", cpu, desktopCPURecorder, noHypr},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
+			listHyprMonitors = c.hypr
 			rec, err := pickRecorder(t.Context(), paths(c.gpu, c.cpu), c.encoder)
 			if err != nil || rec.name != c.want {
 				t.Fatalf("got %q, %v; want %q", rec.name, err, c.want)

@@ -213,15 +213,35 @@ func cpuRecorder(path string) recorder {
 // errNoRecorder tells the user to install gpu-screen-recorder.
 var errNoRecorder = errors.New("the remote desktop needs gpu-screen-recorder on the computer. Install it with: sudo pacman -S gpu-screen-recorder")
 
+var listHyprMonitors = hyprMonitors
+
+// gpuFindsNoMonitor reports whether gpu-screen-recorder cannot capture
+// any monitor even though Hyprland shows an active monitor (for example,
+// split DRM devices where the render GPU and display controller are on
+// separate cards).
+func gpuFindsNoMonitor(ctx context.Context, gpuPath string) bool {
+	var exit *exec.ExitError
+	_, err := listMonitors(ctx, gpuPath)
+	if err == nil {
+		return false
+	}
+	if errors.As(err, &exit) {
+		return true
+	}
+	ms, hErr := listHyprMonitors(ctx)
+	return hErr == nil && len(ms) > 0
+}
+
 // pickRecorder returns the recorder for the encoder of config.toml.
 //
 //   - config.EncoderAuto: gpu-screen-recorder when it runs on this GPU,
 //     else wf-recorder. gpu-screen-recorder fails to list the monitors on
 //     a GPU that it does not support, and it lists no monitor when the
-//     displays are off. Only the failure selects wf-recorder.
+//     displays are off or on split DRM devices. When Hyprland still shows
+//     an active display, fall back to wf-recorder.
 //   - config.EncoderGPU: gpu-screen-recorder.
-//   - config.EncoderCPU: gpu-screen-recorder with its CPU encoder, else
-//     wf-recorder.
+//   - config.EncoderCPU: gpu-screen-recorder with its CPU encoder when it
+//     can see a monitor, else wf-recorder.
 func pickRecorder(ctx context.Context, lookPath func(string) (string, error), encoder string) (recorder, error) {
 	gpu, gpuErr := lookPath(desktopRecorder)
 	cpu, cpuErr := lookPath(desktopCPURecorder)
@@ -234,6 +254,9 @@ func pickRecorder(ctx context.Context, lookPath func(string) (string, error), en
 	case config.EncoderCPU:
 		switch {
 		case gpuErr == nil:
+			if cpuErr == nil && gpuFindsNoMonitor(ctx, gpu) {
+				return cpuRecorder(cpu), nil
+			}
 			return gpuRecorderCPU(gpu), nil
 		case cpuErr == nil:
 			return cpuRecorder(cpu), nil
@@ -248,8 +271,7 @@ func pickRecorder(ctx context.Context, lookPath func(string) (string, error), en
 	case cpuErr != nil:
 		return gpuRecorder(gpu), nil
 	}
-	var exit *exec.ExitError
-	if _, err := listMonitors(ctx, gpu); errors.As(err, &exit) {
+	if gpuFindsNoMonitor(ctx, gpu) {
 		return cpuRecorder(cpu), nil
 	}
 	return gpuRecorder(gpu), nil
