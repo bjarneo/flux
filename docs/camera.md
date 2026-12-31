@@ -343,3 +343,45 @@ The webcam, the microphone, the phone speaker, and the screen mirror each have 1
 A new start stops the session that runs.
 The new `ffmpeg`, `pw-cat`, `pw-record`, or player starts after the old one stopped, so 2 of them never write to 1 device.
 A stream stops when the phone stops it, when the link drops, when the device is unpaired, or when you stop it on the computer.
+
+## Webcam Video Runner
+
+Webcam Video Runner records a short clip (up to 15 seconds) from a physical Linux webcam, lets you preview it, and plays it continuously in a seamless ping-pong loop (forward, then backward, repeating indefinitely) onto the shared **Flux Camera** virtual device (`v4l2loopback`) so video call apps such as Google Meet, Zoom, Microsoft Teams, and OBS can use it.
+
+### Platform and dependencies
+
+- **Linux desktop** (not available in headless mode).
+- `ffmpeg` and `ffprobe` for recording, validation, ping-pong preparation, and streaming to `v4l2loopback`.
+- `v4l2loopback-dkms` and the `61-flux-v4l2loopback.rules` udev rule (same setup as **Phone as webcam**).
+- Optional `qt6-multimedia` for in-window video playback during preview (falls back to a preview frame image when absent).
+
+### Record, preview, and run
+
+1. Open the **Device** page (`Phone` / `Device` tab) and scroll to **Webcam video runner** inside the **Streams** card.
+2. Select a connected physical V4L2 camera and click **Record (15s max)**.
+3. Click **Stop & Preview** to finish early, **Cancel** to discard, or let the 15-second countdown finish automatically. The physical webcam is released as soon as recording stops.
+4. In **Preview**, use **Replay**, **Retake**, or **Start Runner**.
+5. While running, the card displays a **PRERECORDED** badge and loops forward and backward on **Flux Camera** until you click **Stop Runner** (or run `flux-cli webcam runner stop`).
+
+From the CLI:
+
+```sh
+flux-cli webcam runner cameras
+flux-cli webcam runner record /dev/video0
+flux-cli webcam runner stop-record
+flux-cli webcam runner start
+flux-cli webcam runner stop
+flux-cli webcam runner discard
+```
+
+### Interaction with Phone as webcam
+
+- Both **Phone as webcam** and **Webcam Video Runner** share the single **Flux Camera** virtual device (`v4l2loopback`) and are never allowed to write to it at the same time.
+- Starting **Webcam Video Runner** while the phone webcam is active requires stopping the phone webcam first (the UI offers **Stop Phone & Start**, and `flux-cli webcam runner start --replace` stops it automatically).
+- If the phone starts streaming its camera while the runner is active, `fluxd` stops the runner playback and waits for its `ffmpeg` process to exit before opening **Flux Camera** for the phone.
+
+### Known limitations
+
+- Temporary recordings are stored only for the current `fluxd` session in a private `0700` runtime directory and are deleted when you retake/discard or when `fluxd` exits.
+- Audio is not captured or looped; **Webcam Video Runner** provides video only.
+- Linux-only (`v4l2` / `v4l2loopback`).

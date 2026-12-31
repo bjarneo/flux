@@ -201,3 +201,69 @@ func TestSpeaker(t *testing.T) {
 		}
 	}
 }
+
+func TestWebcamRunnerCLI(t *testing.T) {
+	h := &recordHandler{
+		state: map[string]any{
+			"webcamRunner": map[string]any{
+				"supported":     true,
+				"state":         "running",
+				"virtualDevice": "/dev/video2",
+				"virtualLabel":  "Flux Camera",
+				"width":         1280,
+				"height":        720,
+				"fps":           30,
+			},
+		},
+		results: map[string]any{
+			"runner.cameras": map[string]any{
+				"cameras": []map[string]any{{"device": "/dev/video0", "name": "USB Cam"}},
+			},
+		},
+		errs: map[string]error{},
+	}
+	serveRecord(t, h)
+
+	for _, args := range [][]string{
+		{"cameras"},
+		{"select", "/dev/video0"},
+		{"record", "/dev/video0"},
+		{"stop-record"},
+		{"cancel"},
+		{"start"},
+		{"start", "--replace"},
+		{"stop"},
+		{"discard"},
+		{"status"},
+	} {
+		if err := webcamRunner(args); err != nil {
+			t.Fatalf("webcamRunner(%v): %v", args, err)
+		}
+	}
+	if err := webcamRunner([]string{"bogus"}); err == nil {
+		t.Fatal("expected error for unknown subcommand")
+	}
+
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	want := []string{
+		"runner.cameras ",
+		`runner.select {"device":"/dev/video0"}`,
+		`runner.record {"device":"/dev/video0"}`,
+		"runner.record.stop ",
+		"runner.record.cancel ",
+		`runner.start {"replace":false}`,
+		`runner.start {"replace":true}`,
+		"runner.stop ",
+		"runner.discard ",
+		"state ",
+	}
+	if len(h.calls) != len(want) {
+		t.Fatalf("calls = %v, want %v", h.calls, want)
+	}
+	for i := range want {
+		if h.calls[i] != want[i] {
+			t.Errorf("call %d = %q, want %q", i, h.calls[i], want[i])
+		}
+	}
+}

@@ -79,6 +79,7 @@ Commands:
                          on the phone
   webcam set KEY=VALUE…  Change the phone camera, for example: webcam set aspect=1:1 brightness=0.2
   webcam reset           Set the phone camera back to the neutral values
+  webcam runner [CMD]    Control Webcam Video Runner (cameras, record, start, stop, discard)
   mic [stop]             Show the phone microphone state, or stop the phone microphone
   mic start              Ask the phone to start its microphone. You confirm on the phone
   speaker [stop]         Show whether the phone plays the audio of this computer,
@@ -966,6 +967,8 @@ func webcam(args []string, device string) error {
 			return err
 		}
 		return call("webcam.config", map[string]any{"config": cfg})
+	case "runner":
+		return webcamRunner(args[1:])
 	}
 	var s struct {
 		Webcam *struct {

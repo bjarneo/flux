@@ -18,6 +18,7 @@ Chip 1.0 Chip.qml
 Toggle 1.0 Toggle.qml
 ValueSlider 1.0 ValueSlider.qml
 CameraCard 1.0 CameraCard.qml
+VideoRunnerCard 1.0 VideoRunnerCard.qml
 KeyedModel 1.0 KeyedModel.qml
 NoticeBar 1.0 NoticeBar.qml
 AccessCard 1.0 AccessCard.qml

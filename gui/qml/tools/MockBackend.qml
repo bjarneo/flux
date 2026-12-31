@@ -108,6 +108,41 @@ QtObject {
     // Like fluxd, a connect by address returns the device that answered.
     else if (method === "pair.address") result = { device: "c0ffee00000000000000000000000add", name: "Pixel by address" }
     else if (method === "webcam.stop") setState(function (s) { s.webcam = null })
+    else if (method === "runner.select") setState(function (s) { if (s.webcamRunner) s.webcamRunner.selectedCamera = params.device })
+    else if (method === "runner.record") setState(function (s) {
+      if (!s.webcamRunner) return
+      s.webcamRunner.state = "recording"
+      s.webcamRunner.startedAt = Date.now()
+      s.webcamRunner.error = ""
+    })
+    else if (method === "runner.record.stop") setState(function (s) {
+      if (!s.webcamRunner) return
+      s.webcamRunner.state = "preview"
+      s.webcamRunner.width = 1280
+      s.webcamRunner.height = 720
+      s.webcamRunner.fps = 30
+      s.webcamRunner.duration = 5.0
+    })
+    else if (method === "runner.record.cancel" || method === "runner.discard") setState(function (s) {
+      if (!s.webcamRunner) return
+      s.webcamRunner.state = "idle"
+      s.webcamRunner.clipPath = ""
+      s.webcamRunner.previewPath = ""
+      s.webcamRunner.error = ""
+    })
+    else if (method === "runner.start") setState(function (s) {
+      if (!s.webcamRunner) return
+      if (params && params.replace) s.webcam = null
+      s.webcamRunner.state = "running"
+      s.webcamRunner.virtualDevice = "/dev/video2"
+      s.webcamRunner.virtualLabel = "Flux Camera"
+    })
+    else if (method === "runner.stop") setState(function (s) {
+      if (!s.webcamRunner) return
+      s.webcamRunner.state = s.webcamRunner.clipPath ? "preview" : "idle"
+      s.webcamRunner.virtualDevice = ""
+      s.webcamRunner.virtualLabel = ""
+    })
     else if (method === "mic.stop") setState(function (s) { s.mic = null })
     else if (method === "speaker.stop") setState(function (s) { s.speaker = null })
     else if (method === "screen.stop") setState(function (s) { s.screen = null })
