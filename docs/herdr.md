@@ -185,14 +185,16 @@ Claude Code, Codex, opencode, and other agents draw for the full width of the te
 - When the agent colors suit a dark background and the phone uses the light theme, the phone inverts the lightness of these colors, so the text stays readable. It does the same for colors that suit a light background in the dark theme.
 - Many phone fonts do not have the symbols `⏵`, `⏴`, `⏶`, `⏷`, and `⏺`. The phone shows `▸`, `◂`, `▴`, `▾`, and `●` in their place. Flux for Android also draws the rule characters `─`, `━`, and `═` itself, because its mono font has no glyphs for them.
 
-A wide terminal makes opencode show a diff in 2 columns, for example in a permission dialog.
+A wide terminal makes OpenCode show a diff in 2 columns, for example in a permission dialog.
 The 2 columns do not fit the screen of a phone.
-To show each diff in 1 column, set `diff_style` in `~/.config/opencode/tui.json` on the computer:
+To show each diff in 1 column in OpenCode V2, set `diffs.view` to `unified` in `~/.config/opencode/cli.json` on the computer:
 
 ```json
 {
-  "$schema": "https://opencode.ai/tui.json",
-  "diff_style": "stacked"
+  "$schema": "https://opencode.ai/v2/cli.json",
+  "diffs": {
+    "view": "unified"
+  }
 }
 ```
 
@@ -278,9 +280,10 @@ When the keyboard replaces a word, for example with a correction or a completion
 A correction reaches only the text that you typed after the last key of the key row, Return, a tap, a choice, or an image.
 After such a key, the agent can change its line, so the keyboard starts again with an empty line.
 A hardware keyboard types too.
-It sends Enter, Tab, Shift+Tab, Esc, Backspace, and the arrows as keys.
+It sends Enter, Tab, Shift+Tab, Esc, Backspace, Delete, Home, End, Page Up, Page Down, F2, Shift+F2, and the arrows as keys.
+It also sends safe Ctrl chords such as Ctrl+T for effort, Ctrl+P for the command palette, and Ctrl+X for the OpenCode leader key.
 AltGr types its characters, for example `@` and `{`.
-A key with Ctrl does nothing.
+Ctrl+C, Ctrl+D, and Ctrl+Z stay blocked on agent panes so a hardware keyboard cannot end or suspend the agent.
 
 Live releases control when you select **Live** again, select **Changes** in the menu, leave the agent screen, or put the app in the background.
 When the app comes back while the unlock is valid, Live takes control again.
@@ -491,7 +494,8 @@ When **Agent control** is off, the dock of an agent on the phone says so and nam
 The output screen then shows the reply controls:
 
 - When the agent is blocked, the phone shows the numbered choices of the dialog as buttons. A tap sends the number of the choice. opencode shows its choices in 1 row, for example **Allow once**, **Allow always**, and **Reject**. The phone numbers them, and a tap sends the arrow keys that select the choice, then Enter. On Android, the first choice has the accent fill. **Write** shows the text field in the place of the choices, and **Choices** shows the choices again.
-- The key bar sends Esc, Tab, Up, Down, and Enter. On Android, select **Keys** in the dock of a blocked agent, or **Show keys** in the menu, to show it. **Interrupt** on a working agent sends Esc.
+- The key bar sends Esc, Tab, Shift+Tab, the 4 arrows, and Enter. For OpenCode, it also sends Ctrl+T to cycle effort, F2 for the next recent model, and Ctrl+P for the command palette. In Live on Android, OpenCode also has a **model** key that sends Ctrl+X then `m` to open the model picker. On Android, select **Keys** in the dock of a blocked agent, or **Show keys** in the menu, to show the key bar. **Interrupt** on a working agent sends Esc.
+- For an OpenCode session on Android, a bar above the text field shows the active agent, model, and effort, for example `Build · Gemini 4 Neon · xhigh`. Select that bar, or select **Model & effort** in the menu, to switch the agent, reasoning effort, or model live. Favorites and recent models from OpenCode show first. Each change asks for the phone lock, updates the OpenCode session through `opencode api`, and updates the open TUI on the computer immediately.
 - The text field sends a prompt to the agent. The clear key empties the field. The expand key opens a large editor with **Send** for a long prompt.
 - When the agent waits for a choice, `fluxd` refuses the text with the message `The agent waits for a choice. Pick a choice first.` A digit or Enter in the text can select a choice of the dialog, for example an approval. Pick a choice with the buttons or the key bar first.
 - After this refusal, the message shows **Send as answer** next to it while the field holds the same text. Select it when the agent asks a question that needs free text, for example an answer that is not in the choices. The app sends the same text again with `"answer": true`. `fluxd` checks that the agent still waits, types the text on one line, and presses Enter. The iPhone and the Mac show the same action.
@@ -503,8 +507,8 @@ Before the first reply from the app, the phone asks for its fingerprint or scree
 The unlock stays valid for 5 minutes.
 A reply from a notification uses the unlock of Android. See [Answer from the notification](#answer-from-the-notification).
 
-`fluxd` accepts these keys only: `enter`, `esc`, `tab`, `shift+tab`, `up`, `down`, `left`, `right`, `backspace`, `space`, `0` to `9`, `y`, and `n`.
-It does not accept `ctrl+c`, because that key can end the agent.
+`fluxd` accepts these keys for an agent pane: `enter`, `esc`, `tab`, `shift+tab`, `up`, `down`, `left`, `right`, `backspace`, `space`, `home`, `end`, `pageup`, `pagedown`, `delete`, `f2`, `shift+f2`, `0` to `9`, `y`, `n`, and these Ctrl chords: `ctrl+a`, `ctrl+b`, `ctrl+e`, `ctrl+f`, `ctrl+g`, `ctrl+j`, `ctrl+k`, `ctrl+l`, `ctrl+n`, `ctrl+o`, `ctrl+p`, `ctrl+r`, `ctrl+t`, `ctrl+u`, `ctrl+w`, and `ctrl+x`.
+It refuses `ctrl+c`, `ctrl+d`, and `ctrl+z`, because those keys can end or suspend the agent.
 A prompt can have up to 16 KB of text.
 `fluxd` removes control characters from a prompt, except line breaks and tabs.
 
