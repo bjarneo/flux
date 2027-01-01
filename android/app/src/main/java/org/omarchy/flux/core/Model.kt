@@ -123,6 +123,8 @@ data class DeviceUi(
     val herdrOutput: HerdrOutput? = null,
     /** The session logs of the agents on screen, by pane. */
     val agentLogs: Map<String, AgentLog> = emptyMap(),
+    /** Live OpenCode model, effort, and agent settings by pane. */
+    val opencodeConfigs: Map<String, OpencodeConfigState> = emptyMap(),
     /** The last reply from the agent screen. */
     val herdrReply: HerdrReply? = null,
     /** The last new agent, new terminal, or close from this phone. */

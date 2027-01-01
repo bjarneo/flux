@@ -395,6 +395,7 @@ object FluxCore {
             if (!terminalSurvivesLinkChange(link, null)) d.herdrTerminal = null
             // The answer of a request that the link lost never comes.
             d.agentLogs.replaceAll { _, log -> log.copy(loading = false) }
+            d.opencodeConfigs.replaceAll { _, cfg -> cfg.copy(loading = false, saving = false) }
             d.link = null
             d.lastSeen = System.currentTimeMillis()
             d.dropPairing()
@@ -414,6 +415,7 @@ object FluxCore {
         val name = d.identity.deviceName
         d.herdrOutput = null
         d.agentLogs.clear()
+        d.opencodeConfigs.clear()
         d.herdrReply = null
         d.herdrAction = null
         d.herdrTerminal = null

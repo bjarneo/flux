@@ -113,6 +113,8 @@ data class HerdrState(
     val sessions: List<HerdrSessionInfo> = emptyList(),
     /** True when the computer takes files for a prompt, see [AgentFiles]. */
     val attach: Boolean = false,
+    /** True when the computer can inspect and switch OpenCode model, effort, and agent. */
+    val opencodeConfig: Boolean = false,
 ) {
     /** The sessions, or only the default session when the computer reports none. */
     val sessionList: List<HerdrSessionInfo>
@@ -390,6 +392,7 @@ fun parseHerdrState(body: JsonObject): HerdrState? {
         bridge = bridge,
         sessions = sessionObjects.map { it.second },
         attach = control && (body.bool("attach") ?: false),
+        opencodeConfig = control && (body.bool("opencode_config") ?: false),
     )
 }
 

@@ -359,6 +359,9 @@ fun TiledAgentScreen(d: DeviceUi, pane: String, onBack: () -> Unit) {
     var keysOpen by rememberSaveable(d.id, pane) { mutableStateOf(false) }
     // True while the AI usage of the agent shows in its sheet.
     var usageOpen by rememberSaveable(d.id, pane) { mutableStateOf(false) }
+    // True while the OpenCode model, effort, and agent sheet shows.
+    var opencodeOpen by rememberSaveable(d.id, pane) { mutableStateOf(false) }
+    var opencodeLockError by remember { mutableStateOf<String?>(null) }
     val agent = d.herdr?.agent(pane)
     val status = agent?.status
     val demo = isDemo(d.id)
@@ -488,6 +491,15 @@ fun TiledAgentScreen(d: DeviceUi, pane: String, onBack: () -> Unit) {
     val herdr = d.herdr
     val control = agent != null && herdr?.control == true
     val canReview = agent != null && herdr?.review == true
+    val canOpencodeConfig = !demo && agent?.agent == "opencode" && agent.thread && herdr.opencodeConfig
+    LaunchedEffect(d.id, pane, d.online, canOpencodeConfig, liveShown) {
+        if (d.online && canOpencodeConfig && !liveShown) HerdrSync.opencodeGet(FluxCore, d.id, pane)
+    }
+    val openOpencodeConfig = if (canOpencodeConfig && d.online) ({
+        opencodeLockError = null
+        HerdrSync.opencodeGet(FluxCore, d.id, pane)
+        opencodeOpen = true
+    }) else null
     val openReview = {
         live = false
         review = true
@@ -527,6 +539,7 @@ fun TiledAgentScreen(d: DeviceUi, pane: String, onBack: () -> Unit) {
             }
             AgentMenu(
                 refresh = if (d.online && agent != null && !demo && !liveShown) ({ HerdrSync.read(FluxCore, d.id, pane) }) else null,
+                opencodeConfig = openOpencodeConfig,
                 review = if (canReview && d.online && menuReview) openReview else null,
                 copy = out?.text?.takeIf { it.isNotBlank() && !liveShown }?.let { text ->
                     { FluxCore.toast(if (Android.setClipboard(appContext, text)) "Output copied" else "Could not copy the output. Select fewer lines.") }
@@ -566,7 +579,7 @@ fun TiledAgentScreen(d: DeviceUi, pane: String, onBack: () -> Unit) {
                 thread = { LivePane(terminal, d, pane, sample, terminalInput, Modifier.fillMaxSize()) },
                 dock = { shape ->
                     replyState.SaveableStateProvider("reply") {
-                        AgentDock(d, agent, out, thread, ask, reply, draft, dictation, keysOpen, { keysOpen = !keysOpen }, null, shape) { sent = it }
+                        AgentDock(d, agent, out, thread, ask, reply, draft, dictation, keysOpen, { keysOpen = !keysOpen }, null, openOpencodeConfig, shape) { sent = it }
                     }
                 },
             )
@@ -576,7 +589,7 @@ fun TiledAgentScreen(d: DeviceUi, pane: String, onBack: () -> Unit) {
                     LiveControls(d, agent, out, terminalInput)
                 } else if (control) {
                     replyState.SaveableStateProvider("reply") {
-                        AgentDock(d, agent, out, thread, ask, reply, draft, dictation, keysOpen, { keysOpen = !keysOpen }, null, DockShape.Bottom) { sent = it }
+                        AgentDock(d, agent, out, thread, ask, reply, draft, dictation, keysOpen, { keysOpen = !keysOpen }, null, openOpencodeConfig, DockShape.Bottom) { sent = it }
                     }
                 }
             }
@@ -611,7 +624,7 @@ fun TiledAgentScreen(d: DeviceUi, pane: String, onBack: () -> Unit) {
                             replyState.SaveableStateProvider("reply") {
                                 AgentDock(
                                     d, agent, out, thread, ask, reply, draft, dictation, keysOpen, { keysOpen = !keysOpen },
-                                    if (canReview && d.online) openReview else null, shape,
+                                    if (canReview && d.online) openReview else null, openOpencodeConfig, shape,
                                 ) { sent = it }
                             }
                         }
@@ -644,6 +657,26 @@ fun TiledAgentScreen(d: DeviceUi, pane: String, onBack: () -> Unit) {
             error = d.herdrUsage?.error,
             onRetry = { HerdrSync.usage(FluxCore, d.id) },
             onDismiss = { usageOpen = false },
+        )
+    }
+    if (opencodeOpen) {
+        OpencodeSheet(
+            state = d.opencodeConfigs[pane],
+            canEdit = control && d.online,
+            lockError = opencodeLockError,
+            onRefresh = {
+                opencodeLockError = null
+                HerdrSync.opencodeGet(FluxCore, d.id, pane)
+            },
+            onSelectAgent = { nextAgent ->
+                opencodeLockError = null
+                ReplyLock.run(appContext, { HerdrSync.opencodeSet(FluxCore, d.id, pane, agent = nextAgent) }) { opencodeLockError = it }
+            },
+            onSelectModel = { nextModel ->
+                opencodeLockError = null
+                ReplyLock.run(appContext, { HerdrSync.opencodeSet(FluxCore, d.id, pane, model = nextModel) }) { opencodeLockError = it }
+            },
+            onDismiss = { opencodeOpen = false },
         )
     }
     closer.Dialog("Close ${agent?.agent ?: "the agent"}?", "herdr closes $pane on ${d.name}, and the agent in it stops.")
@@ -685,6 +718,7 @@ private fun AgentAvatar(s: AgentStatus?) {
 @Composable
 private fun AgentMenu(
     refresh: (() -> Unit)?,
+    opencodeConfig: (() -> Unit)?,
     review: (() -> Unit)?,
     copy: (() -> Unit)?,
     keys: Boolean?,
@@ -692,7 +726,7 @@ private fun AgentMenu(
     usage: (() -> Unit)?,
     close: (() -> Unit)?,
 ) {
-    if (refresh == null && review == null && copy == null && keys == null && usage == null && close == null) return
+    if (refresh == null && opencodeConfig == null && review == null && copy == null && keys == null && usage == null && close == null) return
     var open by remember { mutableStateOf(false) }
     Box {
         Box(
@@ -703,6 +737,7 @@ private fun AgentMenu(
         ) { Sym(Ic.more, tint = Tn.sub, size = 22.dp) }
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
             val items = listOfNotNull(
+                opencodeConfig?.let { Triple("Model & effort", Ic.tune, it) },
                 refresh?.let { Triple("Refresh", Ic.refresh, it) },
                 review?.let { Triple("Changes", Ic.diff, it) },
                 copy?.let { Triple("Copy output", Ic.copy, it) },
@@ -1780,6 +1815,7 @@ private fun AgentDock(
     keysOpen: Boolean,
     onKeys: () -> Unit,
     onReview: (() -> Unit)?,
+    onOpencodeConfig: (() -> Unit)?,
     shape: DockShape,
     onSent: (SentAnswer) -> Unit,
 ) {
@@ -1947,6 +1983,9 @@ private fun AgentDock(
                     SmallKey(label, keyName(key), Modifier.weight(share), enabled = linked, fill = Tn.bg, weight = FontWeight.Medium) { keys(key) }
                 }
             }
+        }
+        if (!asking && onOpencodeConfig != null) {
+            OpencodeConfigBar(d.opencodeConfigs[agent.pane], enabled = linked, onClick = onOpencodeConfig)
         }
         if (!asking && files.isNotEmpty()) {
             AttachedFiles(

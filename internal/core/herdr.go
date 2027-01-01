@@ -366,6 +366,9 @@ func herdrStatePacket(v herdrView) *proto.Packet {
 		// The phone can attach files to a prompt. An older fluxd has no
 		// such field, so the phone hides its attach key.
 		"attach": v.Control,
+		// The phone can inspect and switch the model, effort, and agent of
+		// an OpenCode session.
+		"opencode_config": v.Control,
 	})
 }
 
@@ -912,6 +915,8 @@ func (d *Daemon) handleHerdr(dev *Device, l *lan.Link, p *proto.Packet) {
 		// workspace. An empty name and "default" are the default session.
 		// It is not Session, which names a terminal stream.
 		HerdrSession string `json:"herdr_session"`
+		// Model is the model and effort variant for opencode_set.
+		Model *OpencodeModelRef `json:"model"`
 	}
 	if p.Decode(&body) != nil {
 		return
@@ -922,7 +927,7 @@ func (d *Daemon) handleHerdr(dev *Device, l *lan.Link, p *proto.Packet) {
 		v := d.herdrViewForLocked(dev.ID)
 		terminal := d.herdrTerminalLocked(body.Pane) || (body.Kind == "create" && body.What == "terminal")
 		d.mu.Unlock()
-		read := body.Kind == "read" || body.Kind == "diff" || body.Kind == "thread"
+		read := body.Kind == "read" || body.Kind == "diff" || body.Kind == "thread" || body.Kind == "opencode_get"
 		// The usage of the Omarchy agents panel is a read too, so a phone
 		// gets it without herdr_control.
 		usage := body.Kind == "usage"
@@ -937,6 +942,12 @@ func (d *Daemon) handleHerdr(dev *Device, l *lan.Link, p *proto.Packet) {
 			}
 			if body.Kind == "diff" || body.Kind == "thread" {
 				kind = body.Kind
+			}
+			if body.Kind == "opencode_get" {
+				kind = "opencode_config"
+			}
+			if body.Kind == "opencode_set" {
+				kind = "opencode_set"
 			}
 			if body.Kind == "create" {
 				kind = "created"
@@ -1011,6 +1022,10 @@ func (d *Daemon) handleHerdr(dev *Device, l *lan.Link, p *proto.Packet) {
 		}
 	case "thread":
 		d.herdrThread(dev, l, req, body.Pane, body.Rev, body.Limit)
+	case "opencode_get":
+		d.herdrOpencodeGet(dev, l, req, body.Pane)
+	case "opencode_set":
+		d.herdrOpencodeSet(dev, l, req, body.Pane, body.Agent, body.Model)
 	case "attach":
 		d.herdrAttach(dev, l, p, req, body.Pane, body.Name)
 	case "create":

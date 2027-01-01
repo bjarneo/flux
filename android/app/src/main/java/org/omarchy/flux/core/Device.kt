@@ -72,6 +72,8 @@ class Device(private val core: FluxCore, var identity: Identity) {
      * screen replaces another, both are open for a moment.
      */
     val agentLogs = HashMap<String, AgentLog>()
+    /** Live OpenCode model, effort, and agent settings by pane. */
+    val opencodeConfigs = HashMap<String, OpencodeConfigState>()
     /** The last reply to an agent from the agent screen, or null when none is open. */
     var herdrReply: HerdrReply? = null
     /** The last new agent, new terminal, or close from this phone. */
@@ -157,6 +159,7 @@ class Device(private val core: FluxCore, var identity: Identity) {
         agentSince = herdrSince,
         herdrOutput = herdrOutput,
         agentLogs = agentLogs.toMap(),
+        opencodeConfigs = opencodeConfigs.toMap(),
         herdrReply = herdrReply,
         herdrAction = herdrAction,
         herdrTerminal = herdrTerminal,

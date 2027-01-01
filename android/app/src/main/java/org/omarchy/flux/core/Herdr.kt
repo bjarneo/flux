@@ -155,6 +155,21 @@ object HerdrSync {
                     error = p.string("error")?.takeIf { it.isNotEmpty() },
                 )
             }
+            "opencode_config" -> {
+                val answer = parseOpencodeConfig(p.body) ?: return
+                val cur = d.opencodeConfigs[answer.pane] ?: OpencodeConfigState(answer.pane)
+                answer.apply(cur)?.let { d.opencodeConfigs[answer.pane] = it }
+            }
+            "opencode_set" -> {
+                val answer = parseOpencodeSet(p.body) ?: return
+                val cur = d.opencodeConfigs[answer.pane] ?: return
+                val next = answer.apply(cur) ?: return
+                d.opencodeConfigs[answer.pane] = next
+                if (answer.error == null) {
+                    val id = d.id
+                    core.scheduler.schedule({ read(core, id, answer.pane) }, REREAD_DELAY_MS, TimeUnit.MILLISECONDS)
+                }
+            }
             else -> Log.d(TAG, "ignored flux.herdr kind ${p.string("kind")}")
         }
     }
@@ -298,6 +313,54 @@ object HerdrSync {
         }, READ_TIMEOUT_MS, TimeUnit.MILLISECONDS)
     }
 
+    /** Asks the computer for the OpenCode model, effort, and agent options of [pane]. */
+    fun opencodeGet(core: FluxCore, id: String, pane: String) {
+        val token = core.locked {
+            val d = core.device(id) ?: return@locked null
+            val request = ++reads
+            val prev = d.opencodeConfigs[pane] ?: OpencodeConfigState(pane)
+            d.opencodeConfigs[pane] = prev.copy(loading = true, error = null, request = request)
+            if (!d.send(Packet(Types.FLUX_HERDR, opencodeGetBody(pane, request)))) {
+                d.opencodeConfigs[pane] = prev.copy(loading = false, error = "${d.identity.deviceName} is not reachable")
+                return@locked null
+            }
+            request
+        } ?: return
+        core.scheduler.schedule({
+            core.locked {
+                val d = core.device(id) ?: return@locked
+                val cur = d.opencodeConfigs[pane] ?: return@locked
+                if (cur.request == token && cur.loading) {
+                    d.opencodeConfigs[pane] = cur.copy(loading = false, error = "${d.identity.deviceName} did not answer")
+                }
+            }
+        }, REPLY_TIMEOUT_MS, TimeUnit.MILLISECONDS)
+    }
+
+    /** Updates the agent and/or model+effort of the OpenCode session in [pane]. */
+    fun opencodeSet(core: FluxCore, id: String, pane: String, agent: String? = null, model: OpencodeModelRef? = null) {
+        val token = core.locked {
+            val d = core.device(id) ?: return@locked null
+            val request = ++replies
+            val prev = d.opencodeConfigs[pane] ?: OpencodeConfigState(pane)
+            d.opencodeConfigs[pane] = prev.copy(saving = true, error = null, saveRequest = request)
+            if (!d.send(Packet(Types.FLUX_HERDR, opencodeSetBody(pane, request, agent, model)))) {
+                d.opencodeConfigs[pane] = prev.copy(saving = false, error = "${d.identity.deviceName} is not reachable")
+                return@locked null
+            }
+            request
+        } ?: return
+        core.scheduler.schedule({
+            core.locked {
+                val d = core.device(id) ?: return@locked
+                val cur = d.opencodeConfigs[pane] ?: return@locked
+                if (cur.saveRequest == token && cur.saving) {
+                    d.opencodeConfigs[pane] = cur.copy(saving = false, error = "${d.identity.deviceName} did not answer")
+                }
+            }
+        }, REPLY_TIMEOUT_MS, TimeUnit.MILLISECONDS)
+    }
+
     /** Forgets the output and the last reply when the agent screen closes. */
     fun closeOutput(core: FluxCore, id: String, pane: String) {
         core.locked {
@@ -306,6 +369,7 @@ object HerdrSync {
             val d = core.device(id) ?: return@locked
             if (d.herdrOutput?.pane == pane) d.herdrOutput = null
             d.agentLogs.remove(pane)
+            d.opencodeConfigs.remove(pane)
             if (d.herdrReply?.pane == pane) d.herdrReply = null
         }
     }
