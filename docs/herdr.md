@@ -66,6 +66,9 @@ See [Agent diff review](workflows.md#agent-diff-review).
 2. Open Flux for Android or Flux for iOS. Each agent has a chat in **Chats**. An agent that waits for input is on top, under **Needs you**.
 3. Select an agent to open its chat.
 
+When you name a herdr tab, the title of its agent or terminal starts with the name, for example `Dev1 · Claude Code`.
+So 2 agents with the same title show apart. A tab that herdr names by its number adds nothing.
+
 On Android, agents show in 2 places only: **Chats** and the **Agents** widget.
 **Remote** shows no agent list.
 When a computer has 2 or more herdr sessions, the **Agents** section of **Chats** shows a session strip.
