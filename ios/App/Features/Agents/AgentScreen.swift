@@ -407,7 +407,21 @@ private struct DockKey: Identifiable {
 
 private let dockKeys = [
     DockKey(label: "esc", key: "esc", name: "Escape"), DockKey(label: "tab", key: "tab", name: "Tab"),
+    DockKey(label: "⇧tab", key: "shift+tab", name: "Shift Tab"),
     DockKey(label: "↑", key: "up", name: "Up"), DockKey(label: "↓", key: "down", name: "Down"),
+    DockKey(label: "←", key: "left", name: "Left"), DockKey(label: "→", key: "right", name: "Right"),
+    DockKey(label: "enter", key: "enter", name: "Enter"),
+]
+
+private let opencodeDockKeys = [
+    DockKey(label: "esc", key: "esc", name: "Escape"),
+    DockKey(label: "⇧tab", key: "shift+tab", name: "Switch agent"),
+    DockKey(label: "^T", key: "ctrl+t", name: "Cycle effort"),
+    DockKey(label: "F2", key: "f2", name: "Next recent model"),
+    DockKey(label: "^P", key: "ctrl+p", name: "Commands"),
+    DockKey(label: "↑", key: "up", name: "Up"), DockKey(label: "↓", key: "down", name: "Down"),
+    DockKey(label: "←", key: "left", name: "Left"), DockKey(label: "→", key: "right", name: "Right"),
+    DockKey(label: "tab", key: "tab", name: "Tab"),
     DockKey(label: "enter", key: "enter", name: "Enter"),
 ]
 
@@ -469,18 +483,22 @@ private struct AgentDock: View {
                 doneRow
             }
             if keysOpen {
-                HStack(spacing: 6) {
-                    ForEach(dockKeys) { k in
-                        Button { keys(k.key) } label: {
-                            Text(k.label)
-                                .font(.caption.monospaced().weight(.medium))
-                                .foregroundStyle(tn.sub)
-                                .frame(maxWidth: .infinity, minHeight: 44)
-                                .background(tileShape(8).fill(tn.bg))
-                                .overlay(tileShape(8).strokeBorder(tn.line))
+                let rowKeys = agent.agent == "opencode" ? opencodeDockKeys : dockKeys
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 6) {
+                        ForEach(rowKeys) { k in
+                            Button { keys(k.key) } label: {
+                                Text(k.label)
+                                    .font(.caption.monospaced().weight(.medium))
+                                    .foregroundStyle(tn.sub)
+                                    .frame(minWidth: 48, minHeight: 44)
+                                    .padding(.horizontal, 6)
+                                    .background(tileShape(8).fill(tn.bg))
+                                    .overlay(tileShape(8).strokeBorder(tn.line))
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel(k.name)
                         }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel(k.name)
                     }
                 }
             }

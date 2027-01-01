@@ -156,19 +156,50 @@ internal class SentLine {
 }
 
 /**
- * The named key of a key code, or null. Shift with Tab is Shift+Tab. Only
+ * The named key of a key code, or null. Shift with Tab is Shift+Tab, and
+ * Ctrl with a safe letter sends that chord (excluding Ctrl+C, Ctrl+D, and
+ * Ctrl+Z so a hardware keyboard cannot end or suspend the agent). Only
  * these keys go to the program as keys. Other keys type their character.
  */
-internal fun terminalKeyName(keyCode: Int, shift: Boolean): String? = when (keyCode) {
-    KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER -> "enter"
-    KeyEvent.KEYCODE_TAB -> if (shift) "shift+tab" else "tab"
-    KeyEvent.KEYCODE_DEL -> "backspace"
-    KeyEvent.KEYCODE_ESCAPE -> "esc"
-    KeyEvent.KEYCODE_DPAD_UP -> "up"
-    KeyEvent.KEYCODE_DPAD_DOWN -> "down"
-    KeyEvent.KEYCODE_DPAD_LEFT -> "left"
-    KeyEvent.KEYCODE_DPAD_RIGHT -> "right"
-    else -> null
+internal fun terminalKeyName(keyCode: Int, shift: Boolean, ctrl: Boolean = false): String? {
+    if (ctrl) {
+        return when (keyCode) {
+            KeyEvent.KEYCODE_A -> "ctrl+a"
+            KeyEvent.KEYCODE_B -> "ctrl+b"
+            KeyEvent.KEYCODE_E -> "ctrl+e"
+            KeyEvent.KEYCODE_F -> "ctrl+f"
+            KeyEvent.KEYCODE_G -> "ctrl+g"
+            KeyEvent.KEYCODE_J -> "ctrl+j"
+            KeyEvent.KEYCODE_K -> "ctrl+k"
+            KeyEvent.KEYCODE_L -> "ctrl+l"
+            KeyEvent.KEYCODE_N -> "ctrl+n"
+            KeyEvent.KEYCODE_O -> "ctrl+o"
+            KeyEvent.KEYCODE_P -> "ctrl+p"
+            KeyEvent.KEYCODE_R -> "ctrl+r"
+            KeyEvent.KEYCODE_T -> "ctrl+t"
+            KeyEvent.KEYCODE_U -> "ctrl+u"
+            KeyEvent.KEYCODE_W -> "ctrl+w"
+            KeyEvent.KEYCODE_X -> "ctrl+x"
+            else -> null
+        }
+    }
+    return when (keyCode) {
+        KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER -> "enter"
+        KeyEvent.KEYCODE_TAB -> if (shift) "shift+tab" else "tab"
+        KeyEvent.KEYCODE_DEL -> "backspace"
+        KeyEvent.KEYCODE_FORWARD_DEL -> "delete"
+        KeyEvent.KEYCODE_ESCAPE -> "esc"
+        KeyEvent.KEYCODE_DPAD_UP -> "up"
+        KeyEvent.KEYCODE_DPAD_DOWN -> "down"
+        KeyEvent.KEYCODE_DPAD_LEFT -> "left"
+        KeyEvent.KEYCODE_DPAD_RIGHT -> "right"
+        KeyEvent.KEYCODE_MOVE_HOME -> "home"
+        KeyEvent.KEYCODE_MOVE_END -> "end"
+        KeyEvent.KEYCODE_PAGE_UP -> "pageup"
+        KeyEvent.KEYCODE_PAGE_DOWN -> "pagedown"
+        KeyEvent.KEYCODE_F2 -> if (shift) "shift+f2" else "f2"
+        else -> null
+    }
 }
 
 /**
@@ -341,6 +372,12 @@ internal class TerminalInput {
     fun choose(digit: String): Boolean = press { onText?.invoke(digit) == true }
 
     /**
+     * Sends OpenCode's leader key (Ctrl+X) followed by [letter], for example
+     * "m" to open the model picker. The typed line starts again afterwards.
+     */
+    fun leader(letter: String): Boolean = press { send("ctrl+x") && onText?.invoke(letter) == true }
+
+    /**
      * Runs [action], which can change the line of the program, for example
      * a tap on the terminal. While typing is on, the text that waits in the
      * keyboard goes first, and the typed line starts again after it.
@@ -489,14 +526,27 @@ internal class TerminalWebView(context: Context) : WebView(context) {
     /**
      * Handles one key event of a keyboard. A named key goes to the program,
      * Backspace edits the typed line, and a key with a character types it.
-     * A key with Ctrl or Meta goes on to the WebView. With Alt, only a
-     * character goes out, because AltGr is the right Alt key and types the
-     * characters such as @ and { on many layouts. Returns true when the key
-     * was used.
+     * Safe Ctrl chords (such as Ctrl+T and Ctrl+P for OpenCode) go as named
+     * keys. Ctrl+C, Ctrl+D, Ctrl+Z, and Meta stay out and go on to the WebView.
+     * With Alt, only a character goes out, because AltGr is the right Alt key
+     * and types characters such as @ and { on many layouts. Returns true when
+     * the key was used.
      */
     @Suppress("DEPRECATION")
     fun handleKey(event: KeyEvent): Boolean {
-        if (event.isCtrlPressed || event.isMetaPressed) return false
+        if (event.isMetaPressed) return false
+        if (event.isCtrlPressed) {
+            if (event.isAltPressed) return false
+            val chord = terminalKeyName(event.keyCode, event.isShiftPressed, ctrl = true) ?: return false
+            return when (event.action) {
+                KeyEvent.ACTION_DOWN -> {
+                    pressKey(chord)
+                    true
+                }
+                KeyEvent.ACTION_UP -> true
+                else -> false
+            }
+        }
         val name = terminalKeyName(event.keyCode, event.isShiftPressed).takeUnless { event.isAltPressed }
         return when (event.action) {
             KeyEvent.ACTION_DOWN -> if (name != null) {

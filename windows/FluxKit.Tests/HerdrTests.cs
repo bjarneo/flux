@@ -302,13 +302,16 @@ public class HerdrTests
     [Fact]
     public void KeysMatchTheComputer()
     {
-        foreach (var k in new[] { "enter", "esc", "tab", "shift+tab", "up", "down", "left", "right", "backspace", "space", "y", "n", "0", "9" })
+        foreach (var k in new[] { "enter", "esc", "tab", "shift+tab", "up", "down", "left", "right", "backspace", "space", "y", "n", "0", "9", "ctrl+t", "ctrl+p", "ctrl+x", "f2", "shift+f2" })
         {
             Assert.Contains(k, HerdrWire.AllowedKeys);
         }
         Assert.DoesNotContain("ctrl+c", HerdrWire.AllowedKeys);
-        Assert.Equal(22, HerdrWire.AllowedKeys.Count);
+        Assert.DoesNotContain("ctrl+d", HerdrWire.AllowedKeys);
+        Assert.DoesNotContain("ctrl+z", HerdrWire.AllowedKeys);
+        Assert.Equal(45, HerdrWire.AllowedKeys.Count);
         Assert.True(HerdrWire.Allowed(["shift+tab"]));
+        Assert.True(HerdrWire.Allowed(["ctrl+t"]));
         Assert.False(HerdrWire.Allowed([]));
         // fluxd takes at most 8 keys.
         Assert.False(HerdrWire.Allowed(Enumerable.Repeat("up", 9).ToArray()));

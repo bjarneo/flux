@@ -108,6 +108,17 @@ class HerdrTerminalFocusTest {
         assertEquals("backspace", terminalKeyName(KeyEvent.KEYCODE_DEL, shift = false))
         assertEquals("esc", terminalKeyName(KeyEvent.KEYCODE_ESCAPE, shift = false))
         assertEquals("left", terminalKeyName(KeyEvent.KEYCODE_DPAD_LEFT, shift = false))
+        assertEquals("f2", terminalKeyName(KeyEvent.KEYCODE_F2, shift = false))
+        assertEquals("shift+f2", terminalKeyName(KeyEvent.KEYCODE_F2, shift = true))
+        assertEquals("home", terminalKeyName(KeyEvent.KEYCODE_MOVE_HOME, shift = false))
+        assertEquals("delete", terminalKeyName(KeyEvent.KEYCODE_FORWARD_DEL, shift = false))
+        // Safe Ctrl chords map to named keys for OpenCode, while process-ending chords stay blocked.
+        assertEquals("ctrl+t", terminalKeyName(KeyEvent.KEYCODE_T, shift = false, ctrl = true))
+        assertEquals("ctrl+p", terminalKeyName(KeyEvent.KEYCODE_P, shift = false, ctrl = true))
+        assertEquals("ctrl+x", terminalKeyName(KeyEvent.KEYCODE_X, shift = false, ctrl = true))
+        assertNull(terminalKeyName(KeyEvent.KEYCODE_C, shift = false, ctrl = true))
+        assertNull(terminalKeyName(KeyEvent.KEYCODE_D, shift = false, ctrl = true))
+        assertNull(terminalKeyName(KeyEvent.KEYCODE_Z, shift = false, ctrl = true))
         // A digit is a character, not a named key.
         assertNull(terminalKeyName(KeyEvent.KEYCODE_4, shift = false))
         assertNull(terminalKeyName(KeyEvent.KEYCODE_BACK, shift = false))

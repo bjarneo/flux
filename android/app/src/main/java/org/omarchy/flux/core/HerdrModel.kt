@@ -737,9 +737,16 @@ fun herdrTerminalPasteBody(session: String, text: String): JsonObject =
 fun herdrTerminalPasteImageBody(session: String): JsonObject =
     bodyOf("kind" to "terminal_paste_image", "session" to session)
 
+/** The safe Ctrl chords allowed for agent panes (excluding ctrl+c, ctrl+d, and ctrl+z). */
+private val HERDR_SAFE_CTRL_KEYS: Set<String> =
+    listOf('a', 'b', 'e', 'f', 'g', 'j', 'k', 'l', 'n', 'o', 'p', 'r', 't', 'u', 'w', 'x').map { "ctrl+$it" }.toSet()
+
+/** Navigation and function keys allowed for agent panes. */
+private val HERDR_EXTRA_KEYS: Set<String> = setOf("home", "end", "pageup", "pagedown", "delete", "f2", "shift+f2")
+
 /** The key names that fluxd accepts in a keys packet. */
 val HERDR_KEYS: Set<String> = setOf("enter", "esc", "tab", "shift+tab", "up", "down", "left", "right", "backspace", "space", "y", "n") +
-    (0..9).map { it.toString() }
+    (0..9).map { it.toString() } + HERDR_EXTRA_KEYS + HERDR_SAFE_CTRL_KEYS
 
 /** The key names that fluxd accepts in an input packet for a terminal. */
 val HERDR_TERMINAL_KEYS: Set<String> = setOf("enter", "esc", "tab", "shift+tab", "up", "down", "left", "right", "backspace", "space") +
@@ -747,7 +754,8 @@ val HERDR_TERMINAL_KEYS: Set<String> = setOf("enter", "esc", "tab", "shift+tab",
 
 /** The named keys that fluxd accepts in a live terminal_input packet. */
 val HERDR_TERMINAL_INPUT_KEYS: Set<String> =
-    setOf("enter", "tab", "shift+tab", "esc", "backspace", "up", "down", "left", "right")
+    setOf("enter", "tab", "shift+tab", "esc", "backspace", "space", "up", "down", "left", "right") +
+        HERDR_EXTRA_KEYS + HERDR_SAFE_CTRL_KEYS
 
 /** The most keys in 1 keys packet. */
 const val HERDR_MAX_KEYS = 8

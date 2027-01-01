@@ -216,12 +216,21 @@ public sealed class ReplyControls : View
             .Margin(4, 0, 4, 0).MinHeight(24);
     }
 
-    // The keys Esc, Tab, Up, Down, and Enter. accent marks Enter when the
-    // dialog needs it.
+    // The keys of the dock key row. accent marks Enter when the dialog needs it.
     UIElement KeyRow(bool accent)
     {
-        (string Label, string Key, string Help)[] keys =
-            [("esc", "esc", "Escape"), ("tab", "tab", "Tab"), ("↑", "up", "Up"), ("↓", "down", "Down"), ("enter", "enter", "Enter")];
+        (string Label, string Key, string Help)[] keys = agent?.Agent == "opencode"
+            ? [
+                ("esc", "esc", "Escape"), ("⇧tab", "shift+tab", "Switch agent"), ("^T", "ctrl+t", "Cycle effort"),
+                ("F2", "f2", "Next recent model"), ("^P", "ctrl+p", "Commands"),
+                ("↑", "up", "Up"), ("↓", "down", "Down"), ("←", "left", "Left"), ("→", "right", "Right"),
+                ("tab", "tab", "Tab"), ("enter", "enter", "Enter"),
+              ]
+            : [
+                ("esc", "esc", "Escape"), ("tab", "tab", "Tab"), ("⇧tab", "shift+tab", "Shift Tab"),
+                ("↑", "up", "Up"), ("↓", "down", "Down"), ("←", "left", "Left"), ("→", "right", "Right"),
+                ("enter", "enter", "Enter"),
+              ];
         var buttons = keys.Select(k => (UIElement)KeyButton(k.Label, k.Help, accent && k.Key == "enter", () => Keys(k.Key))).ToArray();
         return Parts.GridRows(buttons, buttons.Length);
     }

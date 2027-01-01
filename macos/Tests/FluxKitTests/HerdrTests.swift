@@ -233,12 +233,16 @@ final class HerdrTests: XCTestCase {
     }
 
     func testKeysMatchTheComputer() {
-        for k in ["enter", "esc", "tab", "shift+tab", "up", "down", "left", "right", "backspace", "space", "y", "n", "0", "9"] {
+        for k in ["enter", "esc", "tab", "shift+tab", "up", "down", "left", "right", "backspace", "space", "y", "n", "0", "9",
+                  "ctrl+t", "ctrl+p", "ctrl+x", "f2", "shift+f2"] {
             XCTAssertTrue(HerdrWire.allowedKeys.contains(k), k)
         }
         XCTAssertFalse(HerdrWire.allowedKeys.contains("ctrl+c"))
-        XCTAssertEqual(HerdrWire.allowedKeys.count, 22)
+        XCTAssertFalse(HerdrWire.allowedKeys.contains("ctrl+d"))
+        XCTAssertFalse(HerdrWire.allowedKeys.contains("ctrl+z"))
+        XCTAssertEqual(HerdrWire.allowedKeys.count, 45)
         XCTAssertTrue(HerdrWire.allowed(["shift+tab"]))
+        XCTAssertTrue(HerdrWire.allowed(["ctrl+t"]))
         XCTAssertFalse(HerdrWire.allowed([]))
         XCTAssertFalse(HerdrWire.allowed(Array(repeating: "up", count: 9)), "fluxd takes at most 8 keys")
         XCTAssertFalse(HerdrWire.allowed(["enter", "ctrl+c"]))

@@ -577,10 +577,17 @@ const herdrTerminalInputMax = 16 << 10
 // herdrTerminalInputKeys maps a named key from a phone to the bytes that
 // the controller types. fluxd encodes each special key, and a text event
 // cannot hold a control character. So one event cannot hold an escape
-// sequence.
+// sequence. ctrl+c, ctrl+d, and ctrl+z stay out, because they can end or
+// suspend the agent.
 var herdrTerminalInputKeys = map[string]string{
-	"enter": "\r", "tab": "\t", "shift+tab": "\x1b[Z", "esc": "\x1b", "backspace": "\x7f",
+	"enter": "\r", "tab": "\t", "shift+tab": "\x1b[Z", "esc": "\x1b", "backspace": "\x7f", "space": " ",
 	"up": "\x1b[A", "down": "\x1b[B", "left": "\x1b[D", "right": "\x1b[C",
+	"home": "\x1b[H", "end": "\x1b[F", "pageup": "\x1b[5~", "pagedown": "\x1b[6~", "delete": "\x1b[3~",
+	"f2": "\x1bOQ", "shift+f2": "\x1b[1;2Q",
+	"ctrl+a": "\x01", "ctrl+b": "\x02", "ctrl+e": "\x05", "ctrl+f": "\x06", "ctrl+g": "\x07",
+	"ctrl+j": "\x0a", "ctrl+k": "\x0b", "ctrl+l": "\x0c", "ctrl+n": "\x0e", "ctrl+o": "\x0f",
+	"ctrl+p": "\x10", "ctrl+r": "\x12", "ctrl+t": "\x14", "ctrl+u": "\x15", "ctrl+w": "\x17",
+	"ctrl+x": "\x18",
 }
 
 // The codes of terminal_input_error.

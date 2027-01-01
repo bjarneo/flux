@@ -1941,8 +1941,9 @@ private fun AgentDock(
             else -> Unit
         }
         if (keysOpen) {
-            Row(Modifier.fillMaxWidth().height(48.dp), horizontalArrangement = Arrangement.spacedBy(SmallKeyGap)) {
-                for ((label, key, share) in DockKeys) {
+            val dockKeys = if (agent.agent == "opencode") OpencodeDockKeys else DockKeys
+            KeyStrip(0, dockKeys, Modifier.fillMaxWidth().height(48.dp)) {
+                for ((label, key, share) in dockKeys) {
                     SmallKey(label, keyName(key), Modifier.weight(share), enabled = linked, fill = Tn.bg, weight = FontWeight.Medium) { keys(key) }
                 }
             }
@@ -2131,15 +2132,41 @@ private fun ControlOffCard(d: DeviceUi) {
 }
 
 /** The keys of the key row of the dock: the label, the key name for herdr, and the part of the row width. */
-private val DockKeys = listOf(Triple("esc", "esc", 1f), Triple("tab", "tab", 1f), Triple("↑", "up", 1f), Triple("↓", "down", 1f), Triple("enter", "enter", 1.5f))
+private val DockKeys = listOf(
+    Triple("esc", "esc", 1f), Triple("tab", "tab", 1f), Triple("⇧tab", "shift+tab", 1.15f),
+    Triple("↑", "up", 1f), Triple("↓", "down", 1f), Triple("←", "left", 1f), Triple("→", "right", 1f),
+    Triple("enter", "enter", 1.4f),
+)
+
+/** The keys of the dock key row for OpenCode: adds effort cycle, recent model cycle, and command palette. */
+private val OpencodeDockKeys = listOf(
+    Triple("esc", "esc", 1f), Triple("⇧tab", "shift+tab", 1.15f), Triple("^T", "ctrl+t", 1f),
+    Triple("F2", "f2", 1f), Triple("^P", "ctrl+p", 1f),
+    Triple("↑", "up", 1f), Triple("↓", "down", 1f), Triple("←", "left", 1f), Triple("→", "right", 1f),
+    Triple("tab", "tab", 1f), Triple("enter", "enter", 1.4f),
+)
+
+/** The keys of the live terminal strip for OpenCode: navigation plus effort, agent, model picker, and command palette. */
+private val OpencodeLiveKeys = listOf(
+    Triple("esc", "esc", 1f), Triple("↑", "up", 1f), Triple("↓", "down", 1f), Triple("enter", "enter", 1.35f),
+    Triple("^T", "ctrl+t", 1f), Triple("⇧tab", "shift+tab", 1.15f), Triple("model", "leader:m", 1.25f),
+    Triple("^P", "ctrl+p", 1f), Triple("←", "left", 1f), Triple("→", "right", 1f), Triple("tab", "tab", 1f),
+)
 
 /** What TalkBack reads for a key name of herdr. */
 private fun keyName(key: String): String = when (key) {
     "esc" -> "Escape"
     "tab" -> "Tab"
+    "shift+tab" -> "Shift Tab"
     "up" -> "Up"
     "down" -> "Down"
+    "left" -> "Left"
+    "right" -> "Right"
     "enter" -> "Enter"
+    "ctrl+t" -> "Cycle effort"
+    "ctrl+p" -> "Commands"
+    "f2" -> "Next recent model"
+    "leader:m" -> "Select model"
     else -> key
 }
 
@@ -2324,9 +2351,10 @@ private fun LiveControls(d: DeviceUi, agent: HerdrAgent, out: HerdrOutput?, inpu
         val open = on && choicesOpen(out, answered, sending = false)
         // A choice of 2 digits would go as 2 keys, and the first key can select another choice.
         val digits = choices.filter { it.key.length == 1 && it.keys.isNotEmpty() }
+        val liveKeys = if (agent.agent == "opencode") OpencodeLiveKeys else DockKeys
         Row(Modifier.fillMaxWidth().height(48.dp), horizontalArrangement = Arrangement.spacedBy(SmallKeyGap)) {
             // Keep the keyboard key on screen even when the agent has many choices.
-            LiveKeyStrip(digits.size, Modifier.weight(1f)) {
+            KeyStrip(digits.size, liveKeys, Modifier.weight(1f)) {
                 for (c in digits) {
                     SmallKey(c.key, "Answer ${c.key}: ${c.label}", Modifier.weight(1f), accent = true, enabled = open) {
                         // A digit goes as typed text. The arrows and Enter of a menu go as keys.
@@ -2338,7 +2366,11 @@ private fun LiveControls(d: DeviceUi, agent: HerdrAgent, out: HerdrOutput?, inpu
                         }
                     }
                 }
-                for ((label, key, share) in DockKeys) SmallKey(label, keyName(key), Modifier.weight(share), enabled = on) { input.key(key) }
+                for ((label, key, share) in liveKeys) {
+                    SmallKey(label, keyName(key), Modifier.weight(share), enabled = on) {
+                        if (key.startsWith("leader:")) input.leader(key.removePrefix("leader:")) else input.key(key)
+                    }
+                }
             }
             val shape = RoundedCornerShape(8.dp)
             Box(
@@ -2353,9 +2385,9 @@ private fun LiveControls(d: DeviceUi, agent: HerdrAgent, out: HerdrOutput?, inpu
 
 /** Each key keeps a 48 dp target. The strip scrolls only when the keys do not fit. */
 @Composable
-private fun LiveKeyStrip(digits: Int, modifier: Modifier, content: @Composable RowScope.() -> Unit) {
-    val shares = digits + DockKeys.sumOf { it.third.toDouble() }.toFloat()
-    val minimum = KeyMinWidth * shares + SmallKeyGap * (digits + DockKeys.size - 1)
+private fun KeyStrip(digits: Int, keys: List<Triple<String, String, Float>>, modifier: Modifier, content: @Composable RowScope.() -> Unit) {
+    val shares = digits + keys.sumOf { it.third.toDouble() }.toFloat()
+    val minimum = KeyMinWidth * shares + SmallKeyGap * (digits + keys.size - 1)
     BoxWithConstraints(modifier) {
         Row(Modifier.horizontalScroll(rememberScrollState()).width(maxOf(maxWidth, minimum)), horizontalArrangement = Arrangement.spacedBy(SmallKeyGap), content = content)
     }

@@ -1108,11 +1108,15 @@ func TestHerdrTerminalTypedInput(t *testing.T) {
 		{"kind": "terminal_input", "session": "ts1", "text": "src/main"},
 		{"kind": "terminal_input", "session": "ts1", "key": "down"},
 		{"kind": "terminal_input", "session": "ts1", "key": "shift+tab"},
+		{"kind": "terminal_input", "session": "ts1", "key": "ctrl+t"},
+		{"kind": "terminal_input", "session": "ts1", "key": "ctrl+p"},
+		{"kind": "terminal_input", "session": "ts1", "key": "ctrl+x"},
+		{"kind": "terminal_input", "session": "ts1", "key": "f2"},
 		{"kind": "terminal_input", "session": "ts1", "key": "enter"},
 	} {
 		d.handleHerdr(dev, desk, proto.New(proto.TypeFluxHerdr, ev))
 	}
-	want := []string{"@", "src/main", "\x1b[B", "\x1b[Z", "\r"}
+	want := []string{"@", "src/main", "\x1b[B", "\x1b[Z", "\x14", "\x10", "\x18", "\x1bOQ", "\r"}
 	got := echoedInputs(t, answers, len(want))
 	for i := range want {
 		if got[i] != want[i] {
@@ -1137,6 +1141,8 @@ func TestHerdrTerminalInputRefusals(t *testing.T) {
 		{"kind": "terminal_input", "session": "ts1", "text": ""},
 		{"kind": "terminal_input", "session": "ts1", "text": "a", "key": "enter"},
 		{"kind": "terminal_input", "session": "ts1", "key": "ctrl+c"},
+		{"kind": "terminal_input", "session": "ts1", "key": "ctrl+d"},
+		{"kind": "terminal_input", "session": "ts1", "key": "ctrl+z"},
 		{"kind": "terminal_input", "session": "ts1", "text": "a\nb"},
 		{"kind": "terminal_input", "session": "ts1", "text": "a\x1b[A"},
 		{"kind": "terminal_input", "session": "ts1", "text": "a\u009b"},

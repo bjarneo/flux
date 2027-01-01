@@ -291,8 +291,13 @@ public static class HerdrWire
 {
     // The key names that fluxd accepts in a keys packet.
     public static readonly IReadOnlySet<string> AllowedKeys = new HashSet<string>(
-        new[] { "enter", "esc", "tab", "shift+tab", "up", "down", "left", "right", "backspace", "space", "y", "n" }
-            .Concat(Enumerable.Range(0, 10).Select(d => d.ToString(System.Globalization.CultureInfo.InvariantCulture))));
+        new[]
+        {
+            "enter", "esc", "tab", "shift+tab", "up", "down", "left", "right", "backspace", "space", "y", "n",
+            "home", "end", "pageup", "pagedown", "delete", "f2", "shift+f2",
+        }
+            .Concat(Enumerable.Range(0, 10).Select(d => d.ToString(System.Globalization.CultureInfo.InvariantCulture)))
+            .Concat("abefgjklnoprtuwx".Select(c => $"ctrl+{c}")));
 
     // The key names that fluxd accepts in an input packet for a terminal.
     public static readonly IReadOnlySet<string> TerminalKeys = new HashSet<string>(

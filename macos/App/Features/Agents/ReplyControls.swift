@@ -61,8 +61,16 @@ struct ReplyControls: View {
                 HStack(spacing: 6) {
                     KeyButton(label: "esc", help: "Escape") { keys("esc") }
                     KeyButton(label: "tab", help: "Tab") { keys("tab") }
+                    KeyButton(label: "⇧tab", help: "Shift Tab") { keys("shift+tab") }
+                    if agent.agent == "opencode" {
+                        KeyButton(label: "^T", help: "Cycle effort (Ctrl+T)") { keys("ctrl+t") }
+                        KeyButton(label: "F2", help: "Next recent model (F2)") { keys("f2") }
+                        KeyButton(label: "^P", help: "Commands (Ctrl+P)") { keys("ctrl+p") }
+                    }
                     KeyButton(label: "↑", help: "Up") { keys("up") }
                     KeyButton(label: "↓", help: "Down") { keys("down") }
+                    KeyButton(label: "←", help: "Left") { keys("left") }
+                    KeyButton(label: "→", help: "Right") { keys("right") }
                     KeyButton(label: "enter", help: "Enter", accent: blocked && choices.isEmpty) { keys("enter") }
                 }
             }

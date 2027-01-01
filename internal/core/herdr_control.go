@@ -17,14 +17,22 @@ import (
 )
 
 // herdrReplyKeys are the key names that a phone can send to an agent.
-// They answer the dialogs of an agent and move in its menus. ctrl+c is not
-// in the list, because it can end the agent.
+// They answer the dialogs of an agent, move in its menus, and trigger safe
+// shortcuts such as ctrl+t (effort/variant), ctrl+p (commands), and f2
+// (recent model) in OpenCode. ctrl+c, ctrl+d, and ctrl+z are not in the
+// list, because they can end or suspend the agent.
 var herdrReplyKeys = map[string]bool{
 	"enter": true, "esc": true, "tab": true, "shift+tab": true,
 	"up": true, "down": true, "left": true, "right": true,
 	"backspace": true, "space": true, "y": true, "n": true,
 	"0": true, "1": true, "2": true, "3": true, "4": true,
 	"5": true, "6": true, "7": true, "8": true, "9": true,
+	"home": true, "end": true, "pageup": true, "pagedown": true, "delete": true,
+	"f2": true, "shift+f2": true,
+	"ctrl+a": true, "ctrl+b": true, "ctrl+e": true, "ctrl+f": true, "ctrl+g": true,
+	"ctrl+j": true, "ctrl+k": true, "ctrl+l": true, "ctrl+n": true, "ctrl+o": true,
+	"ctrl+p": true, "ctrl+r": true, "ctrl+t": true, "ctrl+u": true, "ctrl+w": true,
+	"ctrl+x": true,
 }
 
 // herdrTerminalKeys are the key names that a phone can send to a

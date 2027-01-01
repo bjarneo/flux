@@ -1307,6 +1307,8 @@ func TestHerdrReplies(t *testing.T) {
 	}{
 		{"unknown pane", d.herdrKeys(dev, "w1:p9", []string{"1"}), "No agent runs in w1:p9"},
 		{"key not allowed", d.herdrKeys(dev, "w1:p1", []string{"ctrl+c"}), `The key "ctrl+c" is not allowed`},
+		{"ctrl+d not allowed", d.herdrKeys(dev, "w1:p1", []string{"ctrl+d"}), `The key "ctrl+d" is not allowed`},
+		{"ctrl+z not allowed", d.herdrKeys(dev, "w1:p1", []string{"ctrl+z"}), `The key "ctrl+z" is not allowed`},
 		{"no keys", d.herdrKeys(dev, "w1:p1", nil), "Send 1 to 8 keys"},
 		{"too many keys", d.herdrKeys(dev, "w1:p1", strings.Split("1 2 3 4 5 6 7 8 9", " ")), "Send 1 to 8 keys"},
 		{"not paired", d.herdrKeys(&Device{ID: "phone2"}, "w1:p1", []string{"1"}), errHerdrNotPaired},
