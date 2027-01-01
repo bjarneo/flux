@@ -491,6 +491,26 @@ The phone can request only the commands configured on the desktop.
 A tap on a command shows **Sent** on the phone.
 The desktop does not report the end of a command, so the phone does not show **Done**.
 
+## Load of the computer
+
+`fluxd` tells a paired device how busy the computer is: the processors, the memory, and the disk.
+The app asks with `flux.system.request`, and `fluxd` answers each request with `flux.system`:
+
+```json
+{"type":"flux.system.request","body":{}}
+{"type":"flux.system","body":{"cpu":23,"memory":{"used":14495514624,"total":33180884992},"disk":{"used":630239068160,"total":1010743042048}}}
+```
+
+`cpu` is the use of all processors in percent since the last request.
+For the first request, and after 15 seconds without a request, `fluxd` measures the processors for 250 ms before it answers.
+`memory` and `disk` are bytes.
+The used memory leaves out the cache, because the kernel gives the cache back when a program needs it.
+`disk` is the file system of the home folder, and its total leaves out the blocks that the file system keeps for root.
+The answer leaves out a value that `fluxd` cannot read.
+
+`fluxd` reads nothing while no device asks, so an app sends the request only while it shows the load.
+Flux for Android, Flux for iOS, Flux for macOS, and Flux for Windows do not show the load.
+
 ## Calls
 
 Enable **Call alerts** in **Settings > This phone on the computer** on the phone.

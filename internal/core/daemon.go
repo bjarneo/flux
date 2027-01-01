@@ -225,6 +225,9 @@ type Daemon struct {
 	// nil in a headless daemon.
 	outputs audioOutputs
 
+	// system reads the load of this computer for the phones.
+	system desktop.SystemReader
+
 	// speaker plays the audio of this computer on a phone. speakerMute is
 	// the output that fluxd muted for it.
 	speaker     *speakerSession

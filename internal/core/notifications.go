@@ -82,10 +82,12 @@ type contentState struct {
 	// the order of the packets. mediaQ runs the media requests and the
 	// call events. clipQ puts the newest text from a device on the
 	// clipboard. dndQ applies the newest Do Not Disturb state of a phone.
+	// systemQ reads the load of this computer for the phones.
 	notifyQ contentQueue
 	mediaQ  contentQueue
 	clipQ   contentQueue
 	dndQ    contentQueue
+	systemQ contentQueue
 
 	// lastClip is the last text that Watch reported. A device that
 	// connects gets this text, and not a new read of the clipboard, so it

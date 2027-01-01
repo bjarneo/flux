@@ -109,6 +109,8 @@ func (d *Daemon) handlePacket(dev *Device, l *lan.Link, p *proto.Packet) {
 		d.handleDesktopMediaRequest(l, p)
 	case proto.TypeFluxAudioRequest:
 		d.handleAudioRequest(l, p)
+	case proto.TypeFluxSystemRequest:
+		d.handleSystemRequest(l)
 	case proto.TypeSftpRequest:
 		d.handleBrowseRequest(dev, l, p)
 	case proto.TypeFluxWebcam:
