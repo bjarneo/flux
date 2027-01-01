@@ -930,4 +930,42 @@ public class AgentThreadTests
         ];
         Assert.Equal([new ThreadBlock.Message("I will commit now.\nPushed to main.")], AgentThread.Parse(lines).Blocks);
     }
+
+    [Fact]
+    public void OpencodeV2FooterAndHomeScreenParseCleanly()
+    {
+        string[] v2Turn =
+        [
+            "┃",
+            "┃  Fix the shortcuts",
+            "┃",
+            "",
+            "   Done. All tests pass.",
+            "",
+            "   Build · Gemini 4 Neon · 51.5s · 90.2 tok/s",
+            "",
+            "┃",
+            "┃  Build · Gemini 4 Neon OpenRouter · xhigh",
+            "╹▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀",
+            "~/Code/flux  300.8K (29%)  ctrl+p commands",
+        ];
+        Assert.True(AgentThread.IsOpencode(v2Turn));
+        var t = AgentThread.Parse(v2Turn);
+        Assert.Equal([new ThreadBlock.Prompt("Fix the shortcuts"), new ThreadBlock.Message("Done. All tests pass.")], t.Blocks);
+        Assert.Equal("51.5s", t.Worked);
+
+        string[] v2Home =
+        [
+            "┃",
+            "┃  Ask anything… \"Fix a TODO in the codebase\"",
+            "┃",
+            "┃  Build · Gemini 4 Neon OpenRouter · xhigh",
+            "╹▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀",
+            "~/Code/terminal:main  shift+tab agents  ctrl+p commands",
+            "",
+            "                                                              2.7.0",
+        ];
+        Assert.True(AgentThread.IsOpencode(v2Home));
+        Assert.Empty(AgentThread.Parse(v2Home).Blocks);
+    }
 }

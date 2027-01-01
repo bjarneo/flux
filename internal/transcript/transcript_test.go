@@ -22,7 +22,7 @@ func home(t *testing.T) string {
 	t.Helper()
 	dir := t.TempDir()
 	t.Setenv("HOME", dir)
-	for _, v := range []string{"CLAUDE_CONFIG_DIR", "XDG_STATE_HOME", "XDG_DATA_HOME"} {
+	for _, v := range []string{"CLAUDE_CONFIG_DIR", "XDG_STATE_HOME", "XDG_DATA_HOME", "OPENCODE_DB"} {
 		t.Setenv(v, "")
 	}
 	return dir
@@ -215,8 +215,12 @@ insert into session_message values
  ('m1', '` + ocID + `', 'user', 1, '{"text":"[Image 1] Fix it","files":[{"data":"AAAA"}]}'),
  ('m2', '` + ocID + `', 'synthetic', 2, '{"text":"hidden"}'),
  ('m3', '` + ocID + `', 'assistant', 3, '{"finish":"tool-calls"}'),
- ('m4', '` + ocID + `', 'assistant', 4, '{"error":{"message":"No credits"}}'),
- ('m5', '` + ocID + `', 'idle', 5, '{}');
+ ('m3b', '` + ocID + `', 'shell', 4, '{"command":"git status","status":"exited","exit":0,"output":{"output":"clean\n"}}'),
+ ('m3c', '` + ocID + `', 'model-switched', 5, '{"model":{"id":"google/gemini-4-neon","providerID":"openrouter","variant":"high"}}'),
+ ('m3d', '` + ocID + `', 'agent-switched', 6, '{"agent":"plan"}'),
+ ('m3e', '` + ocID + `', 'assistant', 7, '{"error":{"type":"aborted","message":"Step interrupted"}}'),
+ ('m4', '` + ocID + `', 'assistant', 8, '{"error":{"message":"No credits"}}'),
+ ('m5', '` + ocID + `', 'idle', 9, '{}');
 insert into session_part values
  ('m3', '` + ocID + `', 0, 'reasoning', '{"text":"secret"}'),
  ('m3', '` + ocID + `', 1, 'text', '{"text":"I look."}'),
@@ -238,10 +242,29 @@ tool | Bash | ls | List | a.go | failed
 tool | Edit | a.go | done | +2 -1
 tool | Search | x in lib | bad pattern | failed
 tool | Bash | make | running
+tool | Shell | git status | clean | done
+note | Switched model to google/gemini-4-neon (high)
+note | Switched agent to plan
+note | Interrupted
 note | No credits | failed
 `)
 	if th, err = Read(context.Background(), "opencode", ocID, Options{Max: 1}); err != nil || !th.More || len(th.Items) != 1 {
 		t.Errorf("1 message: %d items, more %v, %v", len(th.Items), th.More, err)
+	}
+
+	// OPENCODE_DB overrides the database location.
+	custom := filepath.Join(h, "custom.db")
+	t.Setenv("OPENCODE_DB", custom)
+	if got := opencodeDB(); got != custom {
+		t.Errorf("opencodeDB = %q, want %q", got, custom)
+	}
+	t.Setenv("OPENCODE_DB", "alt.db")
+	if want := filepath.Join(h, ".local", "share", "opencode", "alt.db"); opencodeDB() != want {
+		t.Errorf("relative opencodeDB = %q, want %q", opencodeDB(), want)
+	}
+	t.Setenv("OPENCODE_DB", ":memory:")
+	if opencodeDB() != db {
+		t.Errorf(":memory: opencodeDB = %q, want %q", opencodeDB(), db)
 	}
 }
 

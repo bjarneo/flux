@@ -596,11 +596,20 @@ private fun mergeEdits(blocks: List<ThreadBlock>): List<ThreadBlock> {
 
 // ───────────────────────── opencode ─────────────────────────
 
-/** The line after a turn of opencode: the mode, the model, and the time, for example "▣  Build · Big Pickle · 21.2s". */
-private val ocFooter = Regex("""^\s*▣\s+\S.*$""")
+/**
+ * The line after a turn of opencode: the mode, the model, and the time,
+ * for example "▣  Build · Big Pickle · 21.2s" in V1 or
+ * "Build · Gemini 4 Neon · 51.5s · 90.2 tok/s" in V2.
+ */
+private val ocFooter = Regex(
+    """^\s*(?:▣\s+\S.*|[A-Z][A-Za-z0-9 _-]{0,24}\s+·\s+\S[^\n]*?\s+·\s+(?:\d+(?:\.\d+)?s|\d+m(?: \d+(?:\.\d+)?s)?|\d+h(?: \d+m)?)(?:\s+·\s+\d+(?:\.\d+)?\s+tok/s)?)\s*$""",
+)
 
-/** The time at the end of a footer of opencode. */
-private val ocTime = Regex("""·\s*(\d+(?:\.\d+)?s|\d+m(?: \d+(?:\.\d+)?s)?|\d+h(?: \d+m)?)\s*$""")
+/** The time at the end of a footer of opencode, before an optional token rate. */
+private val ocTime = Regex("""·\s*(\d+(?:\.\d+)?s|\d+m(?: \d+(?:\.\d+)?s)?|\d+h(?: \d+m)?)(?:\s+·\s+\d+(?:\.\d+)?\s+tok/s)?\s*$""")
+
+/** The version number at the bottom right of the opencode V2 home screen, for example "2.7.0". */
+private val ocVersion = Regex("""^\s*\d+\.\d+\.\d+(?:-[A-Za-z0-9.-]+)?\s*$""")
 
 /** A tool line of opencode, for example "→ Read invoice.js", "← Edit invoice.js", or "✱ Grep total". */
 private val ocTool = Regex("""^([→←✱⚙◇])\s+([A-Za-z][\w-]*)\s*(.*)$""")
@@ -666,6 +675,10 @@ private fun opencodeEnd(lines: List<String>): OcEnd {
     var end = lines.size
     var working = false
     while (end > 0 && lines[end - 1].isBlank()) end--
+    if (end > 0 && ocVersion.matches(lines[end - 1])) {
+        end--
+        while (end > 0 && lines[end - 1].isBlank()) end--
+    }
     if (end > 0 && (lines[end - 1].contains("ctrl+p commands") || lines[end - 1].contains("esc interrupt"))) {
         working = lines[end - 1].contains("esc interrupt")
         end--
@@ -687,10 +700,10 @@ private fun opencodeEnd(lines: List<String>): OcEnd {
         }
         return OcEnd(e, ask ?: i, working, question)
     }
-    // The input box: empty lines and the line with the mode and the model.
+    // The input box: empty lines, the placeholder prompt, and the line with the mode and the model.
     while (end > 0) {
         val c = ocPanel(lines[end - 1]) ?: break
-        if (c.isBlank() || c.contains(" · ")) end-- else break
+        if (c.isBlank() || c.contains(" · ") || c.startsWith("Ask anything…")) end-- else break
     }
     return OcEnd(end, null, working)
 }

@@ -34,6 +34,14 @@ func TestSidebarColumn(t *testing.T) {
 	if col := sidebarColumn([]string{"     a    12 tokens", "     b    30% used"}); col != -1 {
 		t.Errorf("narrow: column %d", col)
 	}
+	// OpenCode V2 sidebar rows such as cached percentage and subagents cost also detect the sidebar.
+	v2Rows := []string{
+		sideRow("     Done.", "99.2% cached"),
+		sideRow("     Build · Gemini 4 Neon · 51.5s", "$6.66 subagents"),
+	}
+	if col := sidebarColumn(v2Rows); col != 50 {
+		t.Errorf("v2 sidebar column %d, want 50", col)
+	}
 	// A conversation without a sidebar has none.
 	if col := sidebarColumn([]string{"● Done.", "  Ran 2 shell commands", "❯ "}); col != -1 {
 		t.Errorf("claude: column %d", col)

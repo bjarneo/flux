@@ -980,11 +980,18 @@ internal static class OpencodeText
     const string Sp = ThreadText.Sp;
     const string Nsp = ThreadText.Nsp;
 
-    // The line after a turn of opencode: the mode, the model, and the time, for example "▣  Build · Big Pickle · 21.2s".
-    public static readonly ThreadPattern Footer = new($"^{Sp}*▣{Sp}+{Nsp}.*$");
+    // The line after a turn of opencode: the mode, the model, and the time,
+    // for example "▣  Build · Big Pickle · 21.2s" in V1 or
+    // "Build · Gemini 4 Neon · 51.5s · 90.2 tok/s" in V2.
+    public static readonly ThreadPattern Footer = new(
+        $@"^{Sp}*(?:▣{Sp}+{Nsp}.*|[A-Z][A-Za-z0-9 _-]{{0,24}}{Sp}+·{Sp}+{Nsp}[^\n]*?{Sp}+·{Sp}+(?:[0-9]+(?:\.[0-9]+)?s|[0-9]+m(?: [0-9]+(?:\.[0-9]+)?s)?|[0-9]+h(?: [0-9]+m)?)(?:{Sp}+·{Sp}+[0-9]+(?:\.[0-9]+)?{Sp}+tok/s)?){Sp}*$");
 
-    // The time at the end of a footer of opencode.
-    public static readonly ThreadPattern FooterTime = new($@"·{Sp}*([0-9]+(?:\.[0-9]+)?s|[0-9]+m(?: [0-9]+(?:\.[0-9]+)?s)?|[0-9]+h(?: [0-9]+m)?){Sp}*$");
+    // The time at the end of a footer of opencode, before an optional token rate.
+    public static readonly ThreadPattern FooterTime = new(
+        $@"·{Sp}*([0-9]+(?:\.[0-9]+)?s|[0-9]+m(?: [0-9]+(?:\.[0-9]+)?s)?|[0-9]+h(?: [0-9]+m)?)(?:{Sp}+·{Sp}+[0-9]+(?:\.[0-9]+)?{Sp}+tok/s)?{Sp}*$");
+
+    // The version number at the bottom right of the opencode V2 home screen, for example "2.7.0".
+    public static readonly ThreadPattern Version = new($@"^{Sp}*[0-9]+\.[0-9]+\.[0-9]+(?:-[A-Za-z0-9.-]+)?{Sp}*$");
 
     // A tool line of opencode, for example "→ Read invoice.js", "← Edit invoice.js", or "✱ Grep total".
     public static readonly ThreadPattern Tool = new($"^([→←✱⚙◇]){Sp}+([A-Za-z][A-Za-z0-9_-]*){Sp}*(.*)$");
@@ -1090,6 +1097,14 @@ public sealed partial record AgentThread
         {
             end--;
         }
+        if (end > 0 && OpencodeText.Version.Matches(lines[end - 1]))
+        {
+            end--;
+            while (end > 0 && lines[end - 1].IsBlank())
+            {
+                end--;
+            }
+        }
         if (end > 0 && (lines[end - 1].Has("ctrl+p commands") || lines[end - 1].Has("esc interrupt")))
         {
             working = lines[end - 1].Has("esc interrupt");
@@ -1154,7 +1169,7 @@ public sealed partial record AgentThread
             {
                 break;
             }
-            if (c.IsBlank() || c.Has(" · "))
+            if (c.IsBlank() || c.Has(" · ") || c.Starts("Ask anything…"))
             {
                 end--;
             }

@@ -18,13 +18,22 @@ import (
 const opencodeTimeout = 5 * time.Second
 
 // opencodeDB returns the database where OpenCode keeps all sessions.
+// OPENCODE_DB overrides the path, and a relative value resolves under the
+// OpenCode data directory.
 func opencodeDB() string {
 	dir := os.Getenv("XDG_DATA_HOME")
 	if dir == "" {
 		home, _ := os.UserHomeDir()
 		dir = filepath.Join(home, ".local", "share")
 	}
-	return filepath.Join(dir, "opencode", "opencode.db")
+	base := filepath.Join(dir, "opencode")
+	if override := strings.TrimSpace(os.Getenv("OPENCODE_DB")); override != "" && override != ":memory:" {
+		if filepath.IsAbs(override) {
+			return override
+		}
+		return filepath.Join(base, override)
+	}
+	return filepath.Join(base, "opencode.db")
 }
 
 // opencodeQuery gets the last messages of a session with their parts. It
@@ -37,13 +46,21 @@ func opencodeDB() string {
 const opencodeQuery = `
 with m as (
   select id, type, seq, data from session_message
-  where session_id = '%[1]s' and type in ('user', 'assistant', 'compaction')
+  where session_id = '%[1]s' and type in ('user', 'assistant', 'compaction', 'shell', 'model-switched', 'agent-switched')
   order by seq desc limit %[2]d
 )
 select m.id as id, m.type as type, m.seq as seq,
   substr(json_extract(m.data, '$.text'), 1, 65536) as text,
   json_array_length(m.data, '$.files') as files,
+  json_extract(m.data, '$.error.type') as errtype,
   json_extract(m.data, '$.error.message') as error,
+  substr(json_extract(m.data, '$.command'), 1, 4096) as command,
+  json_extract(m.data, '$.status') as mstatus,
+  json_extract(m.data, '$.exit') as mexit,
+  substr(json_extract(m.data, '$.output.output'), 1, 65536) as moutput,
+  json_extract(m.data, '$.model.id') as modelid,
+  json_extract(m.data, '$.model.variant') as variant,
+  json_extract(m.data, '$.agent') as agent,
   p.ordinal as ord, p.type as ptype,
   substr(json_extract(p.data, '$.text'), 1, 65536) as ptext,
   json_extract(p.data, '$.name') as name,
@@ -58,20 +75,28 @@ order by m.seq, p.ordinal;`
 
 // opencodeRow is one part of a message, or a message without a part.
 type opencodeRow struct {
-	ID     string `json:"id"`
-	Type   string `json:"type"`
-	Text   string `json:"text"`
-	Files  int    `json:"files"`
-	Error  string `json:"error"`
-	Ord    int    `json:"ord"`
-	Part   string `json:"ptype"`
-	PText  string `json:"ptext"`
-	Name   string `json:"name"`
-	Status string `json:"status"`
-	Input  string `json:"input"`
-	Exit   int    `json:"exit"`
-	Result string `json:"result"`
-	PError string `json:"perror"`
+	ID      string `json:"id"`
+	Type    string `json:"type"`
+	Text    string `json:"text"`
+	Files   int    `json:"files"`
+	ErrType string `json:"errtype"`
+	Error   string `json:"error"`
+	Command string `json:"command"`
+	MStatus string `json:"mstatus"`
+	MExit   int    `json:"mexit"`
+	MOutput string `json:"moutput"`
+	ModelID string `json:"modelid"`
+	Variant string `json:"variant"`
+	Agent   string `json:"agent"`
+	Ord     int    `json:"ord"`
+	Part    string `json:"ptype"`
+	PText   string `json:"ptext"`
+	Name    string `json:"name"`
+	Status  string `json:"status"`
+	Input   string `json:"input"`
+	Exit    int    `json:"exit"`
+	Result  string `json:"result"`
+	PError  string `json:"perror"`
 }
 
 // readOpencode reads the session with the sqlite3 command, which each Arch
@@ -110,9 +135,22 @@ func readOpencode(ctx context.Context, id string, o Options) (Thread, error) {
 func opencodeItems(rows []opencodeRow, dir string) ([]Item, int) {
 	var items []Item
 	var seen []string
+	var errID, errType, errMsg string
+	flushError := func() {
+		if errID == "" {
+			return
+		}
+		if errType == "aborted" {
+			items = append(items, Item{Kind: KindNote, ID: errID + "/error", Text: "Interrupted"})
+		} else if errMsg != "" {
+			items = append(items, Item{Kind: KindNote, ID: errID + "/error", Text: errMsg, State: StateFailed})
+		}
+		errID, errType, errMsg = "", "", ""
+	}
 	for _, r := range rows {
 		first := !slices.Contains(seen[max(len(seen)-1, 0):], r.ID)
 		if first {
+			flushError()
 			seen = append(seen, r.ID)
 		}
 		switch r.Type {
@@ -124,7 +162,33 @@ func opencodeItems(rows []opencodeRow, dir string) ([]Item, int) {
 			if first {
 				items = append(items, Item{Kind: KindNote, ID: r.ID, Text: "The agent summarized the conversation"})
 			}
+		case "shell":
+			if first && strings.TrimSpace(r.Command) != "" {
+				state := StateDone
+				switch {
+				case r.MStatus != "" && r.MStatus != "exited":
+					state = StateRunning
+				case r.MExit != 0:
+					state = StateFailed
+				}
+				items = append(items, Item{Kind: KindTool, ID: r.ID, Name: "Shell", Input: r.Command, Result: r.MOutput, State: state})
+			}
+		case "model-switched":
+			if first && r.ModelID != "" {
+				note := "Switched model to " + r.ModelID
+				if r.Variant != "" && r.Variant != "default" {
+					note += " (" + r.Variant + ")"
+				}
+				items = append(items, Item{Kind: KindNote, ID: r.ID, Text: note})
+			}
+		case "agent-switched":
+			if first && r.Agent != "" {
+				items = append(items, Item{Kind: KindNote, ID: r.ID, Text: "Switched agent to " + r.Agent})
+			}
 		case "assistant":
+			if first && (r.Error != "" || r.ErrType == "aborted") {
+				errID, errType, errMsg = r.ID, r.ErrType, r.Error
+			}
 			id := r.ID + "/" + strconv.Itoa(r.Ord)
 			switch r.Part {
 			case "text":
@@ -136,15 +200,7 @@ func opencodeItems(rows []opencodeRow, dir string) ([]Item, int) {
 			}
 		}
 	}
-	// An error of a message shows after its parts.
-	for i := len(rows) - 1; i >= 0; i-- {
-		if r := rows[i]; r.Type == "assistant" && r.Error != "" {
-			if i == len(rows)-1 {
-				items = append(items, Item{Kind: KindNote, ID: r.ID + "/error", Text: r.Error, State: StateFailed})
-			}
-			break
-		}
-	}
+	flushError()
 	return items, len(seen)
 }
 

@@ -924,4 +924,45 @@ class AgentThreadTest {
         )
         assertEquals(listOf(ThreadBlock.Message("I will commit now.\nPushed to main.")), agentThread(lines).blocks)
     }
+
+    @Test
+    fun opencodeV2FooterAndHomeScreenParseCleanly() {
+        val v2Turn = listOf(
+            "┃",
+            "┃  Fix the shortcuts",
+            "┃",
+            "",
+            "   Done. All tests pass.",
+            "",
+            "   Build · Gemini 4 Neon · 51.5s · 90.2 tok/s",
+            "",
+            "┃",
+            "┃  Build · Gemini 4 Neon OpenRouter · xhigh",
+            "╹▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀",
+            "~/Code/flux  300.8K (29%)  ctrl+p commands",
+        )
+        assertTrue(isOpencode(v2Turn))
+        val t = agentThread(v2Turn)
+        assertEquals(
+            listOf(
+                ThreadBlock.Prompt("Fix the shortcuts"),
+                ThreadBlock.Message("Done. All tests pass."),
+            ),
+            t.blocks,
+        )
+        assertEquals("51.5s", t.worked)
+
+        val v2Home = listOf(
+            "┃",
+            "┃  Ask anything… \"Fix a TODO in the codebase\"",
+            "┃",
+            "┃  Build · Gemini 4 Neon OpenRouter · xhigh",
+            "╹▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀",
+            "~/Code/terminal:main  shift+tab agents  ctrl+p commands",
+            "",
+            "                                                              2.7.0",
+        )
+        assertTrue(isOpencode(v2Home))
+        assertTrue(agentThread(v2Home).blocks.isEmpty())
+    }
 }

@@ -797,4 +797,38 @@ final class AgentThreadTests: XCTestCase {
         ]
         XCTAssertEqual(AgentThread.parse(lines).blocks, [.message("I will commit now.\nPushed to main.")])
     }
+
+    func testOpencodeV2FooterAndHomeScreenParseCleanly() {
+        let v2Turn = [
+            "┃",
+            "┃  Fix the shortcuts",
+            "┃",
+            "",
+            "   Done. All tests pass.",
+            "",
+            "   Build · Gemini 4 Neon · 51.5s · 90.2 tok/s",
+            "",
+            "┃",
+            "┃  Build · Gemini 4 Neon OpenRouter · xhigh",
+            "╹▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀",
+            "~/Code/flux  300.8K (29%)  ctrl+p commands",
+        ]
+        XCTAssertTrue(AgentThread.isOpencode(v2Turn))
+        let t = AgentThread.parse(v2Turn)
+        XCTAssertEqual(t.blocks, [.prompt("Fix the shortcuts"), .message("Done. All tests pass.")])
+        XCTAssertEqual(t.worked, "51.5s")
+
+        let v2Home = [
+            "┃",
+            "┃  Ask anything… \"Fix a TODO in the codebase\"",
+            "┃",
+            "┃  Build · Gemini 4 Neon OpenRouter · xhigh",
+            "╹▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀",
+            "~/Code/terminal:main  shift+tab agents  ctrl+p commands",
+            "",
+            "                                                              2.7.0",
+        ]
+        XCTAssertTrue(AgentThread.isOpencode(v2Home))
+        XCTAssertTrue(AgentThread.parse(v2Home).blocks.isEmpty)
+    }
 }

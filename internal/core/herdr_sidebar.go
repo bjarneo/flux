@@ -15,9 +15,9 @@ import (
 // join them. fluxd removes the sidebar before it joins them.
 
 // sidebarText matches the rows of the Context and LSP sections of the
-// opencode sidebar, for example "148,241 tokens", "30% used", and "$2.95
-// spent".
-var sidebarText = regexp.MustCompile(`^(?:\d[\d,.]*[KkM]? tokens|\d+% used|\$\d[\d,.]* spent|LSPs are disabled)$`)
+// opencode sidebar, for example "148,241 tokens", "30% used", "99.2%
+// cached", "$2.95 spent", and "$6.66 subagents".
+var sidebarText = regexp.MustCompile(`^(?:\d[\d,.]*[KkM]? tokens|\d+(?:\.\d+)?% (?:used|cached)|\$\d[\d,.]* (?:spent|subagents)|LSPs are disabled)$`)
 
 const (
 	// sidebarMinCol is the first column where the sidebar text can start.

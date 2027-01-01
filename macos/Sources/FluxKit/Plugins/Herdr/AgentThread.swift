@@ -722,10 +722,15 @@ extension AgentThread {
 
 // MARK: opencode
 
-/// The line after a turn of opencode: the mode, the model, and the time, for example "▣  Build · Big Pickle · 21.2s".
-private let ocFooter = ThreadPattern("^\(sp)*▣\(sp)+\(nsp).*$")
-/// The time at the end of a footer of opencode.
-private let ocTime = ThreadPattern("·\(sp)*([0-9]+(?:\\.[0-9]+)?s|[0-9]+m(?: [0-9]+(?:\\.[0-9]+)?s)?|[0-9]+h(?: [0-9]+m)?)\(sp)*$")
+/// The line after a turn of opencode: the mode, the model, and the time,
+/// for example "▣  Build · Big Pickle · 21.2s" in V1 or
+/// "Build · Gemini 4 Neon · 51.5s · 90.2 tok/s" in V2.
+private let ocFooter = ThreadPattern(
+    "^\(sp)*(?:▣\(sp)+\(nsp).*|[A-Z][A-Za-z0-9 _-]{0,24}\(sp)+·\(sp)+\(nsp)[^\\n]*?\(sp)+·\(sp)+(?:[0-9]+(?:\\.[0-9]+)?s|[0-9]+m(?: [0-9]+(?:\\.[0-9]+)?s)?|[0-9]+h(?: [0-9]+m)?)(?:\(sp)+·\(sp)+[0-9]+(?:\\.[0-9]+)?\(sp)+tok/s)?)\(sp)*$")
+/// The time at the end of a footer of opencode, before an optional token rate.
+private let ocTime = ThreadPattern("·\(sp)*([0-9]+(?:\\.[0-9]+)?s|[0-9]+m(?: [0-9]+(?:\\.[0-9]+)?s)?|[0-9]+h(?: [0-9]+m)?)(?:\(sp)+·\(sp)+[0-9]+(?:\\.[0-9]+)?\(sp)+tok/s)?\(sp)*$")
+/// The version number at the bottom right of the opencode V2 home screen, for example "2.7.0".
+private let ocVersion = ThreadPattern("^\(sp)*[0-9]+\\.[0-9]+\\.[0-9]+(?:-[A-Za-z0-9.-]+)?\(sp)*$")
 /// A tool line of opencode, for example "→ Read invoice.js", "← Edit invoice.js", or "✱ Grep total".
 private let ocTool = ThreadPattern("^([→←✱⚙◇])\(sp)+([A-Za-z][A-Za-z0-9_-]*)\(sp)*(.*)$")
 /// A shell command of opencode: "$ node invoice.test.js".
@@ -799,6 +804,10 @@ extension AgentThread {
         var end = lines.count
         var working = false
         while end > 0 && lines[end - 1].isBlank { end -= 1 }
+        if end > 0 && ocVersion.matches(lines[end - 1]) {
+            end -= 1
+            while end > 0 && lines[end - 1].isBlank { end -= 1 }
+        }
         if end > 0 && (lines[end - 1].contains("ctrl+p commands") || lines[end - 1].contains("esc interrupt")) {
             working = lines[end - 1].contains("esc interrupt")
             end -= 1
@@ -823,10 +832,10 @@ extension AgentThread {
             }
             return (e, ask ?? i, working, question)
         }
-        // The input box: empty lines and the line with the mode and the model.
+        // The input box: empty lines, the placeholder prompt, and the line with the mode and the model.
         while end > 0 {
             guard let c = ocPanel(lines[end - 1]) else { break }
-            if c.isBlank || c.contains(" · ") { end -= 1 } else { break }
+            if c.isBlank || c.contains(" · ") || c.hasPrefix("Ask anything…") { end -= 1 } else { break }
         }
         return (end, nil, working, false)
     }
