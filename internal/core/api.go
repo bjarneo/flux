@@ -183,13 +183,14 @@ func (d *Daemon) Snapshot() json.RawMessage {
 			"notificationRules": d.cfg.NotificationRules,
 			"automationRules":   d.cfg.AutomationRules,
 		},
-		"webcam":  d.webcamViewLocked(),
-		"mic":     d.micViewLocked(),
-		"screen":  d.screenViewLocked(),
-		"desktop": d.desktopViewLocked(),
-		"speaker": d.speakerViewLocked(),
-		"browse":  d.browseViewLocked(),
-		"herdr":   d.herdrViewLocked(),
+		"webcam":       d.webcamViewLocked(),
+		"webcamRunner": d.webcamRunnerViewLocked(),
+		"mic":          d.micViewLocked(),
+		"screen":       d.screenViewLocked(),
+		"desktop":      d.desktopViewLocked(),
+		"speaker":      d.speakerViewLocked(),
+		"browse":       d.browseViewLocked(),
+		"herdr":        d.herdrViewLocked(),
 	}
 	d.mu.Unlock()
 	return mustJSON(state)
@@ -234,6 +235,7 @@ type params struct {
 	Value     any             `json:"value"`
 	Config    json.RawMessage `json:"config"`
 	Reset     bool            `json:"reset"`
+	Replace   bool            `json:"replace"`
 	All       bool            `json:"all"`
 	Expires   int64           `json:"expires"`
 }
@@ -275,6 +277,26 @@ func (d *Daemon) Call(ctx context.Context, method string, raw json.RawMessage) (
 		return ok, d.StopWebcam()
 	case "webcam.config":
 		return ok, d.ConfigureWebcam(p.Config, p.Reset)
+	case "runner.cameras":
+		cams, err := d.RefreshRunnerCameras()
+		if err != nil {
+			return nil, err
+		}
+		return map[string]any{"cameras": cams}, nil
+	case "runner.select":
+		return ok, d.SelectRunnerCamera(p.Device)
+	case "runner.record":
+		return ok, d.StartRunnerRecord(p.Device)
+	case "runner.record.stop":
+		return ok, d.StopRunnerRecord()
+	case "runner.record.cancel":
+		return ok, d.CancelRunnerRecord()
+	case "runner.discard":
+		return ok, d.DiscardRunnerClip()
+	case "runner.start":
+		return ok, d.StartRunner(p.Replace)
+	case "runner.stop":
+		return ok, d.StopRunner()
 	case "mic.stop":
 		return ok, d.StopMic()
 	case "speaker.stop":

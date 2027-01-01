@@ -311,3 +311,82 @@ func browse(args []string, device string) error {
 	fmt.Println("Stop it with: flux-cli browse stop")
 	return nil
 }
+
+// webcamRunner controls Webcam Video Runner or prints its state.
+func webcamRunner(args []string) error {
+	switch first(args) {
+	case "cameras":
+		var res struct {
+			Cameras []struct {
+				Device string `json:"device"`
+				Name   string `json:"name"`
+			} `json:"cameras"`
+		}
+		if err := callInto("runner.cameras", nil, &res); err != nil {
+			return err
+		}
+		if len(res.Cameras) == 0 {
+			fmt.Println("No physical webcam found.")
+			return nil
+		}
+		for _, c := range res.Cameras {
+			fmt.Printf("%s  %s\n", safe(c.Device), safe(c.Name))
+		}
+		return nil
+	case "select":
+		if len(args) < 2 {
+			return fmt.Errorf("usage: flux-cli webcam runner select DEVICE")
+		}
+		return call("runner.select", map[string]any{"device": args[1]})
+	case "record":
+		dev := ""
+		if len(args) > 1 {
+			dev = args[1]
+		}
+		return call("runner.record", map[string]any{"device": dev})
+	case "stop-record":
+		return call("runner.record.stop", nil)
+	case "cancel":
+		return call("runner.record.cancel", nil)
+	case "discard":
+		return call("runner.discard", nil)
+	case "start":
+		replace := len(args) > 1 && args[1] == "--replace"
+		return call("runner.start", map[string]any{"replace": replace})
+	case "stop":
+		return call("runner.stop", nil)
+	case "", "status":
+	default:
+		return fmt.Errorf("unknown argument %q. Usage: flux-cli webcam runner [cameras|select|record|stop-record|cancel|start|stop|discard]", first(args))
+	}
+
+	var s struct {
+		Runner *struct {
+			Supported      bool   `json:"supported"`
+			State          string `json:"state"`
+			SelectedCamera string `json:"selectedCamera"`
+			VirtualDevice  string `json:"virtualDevice"`
+			VirtualLabel   string `json:"virtualLabel"`
+			Width          int    `json:"width"`
+			Height         int    `json:"height"`
+			FPS            int    `json:"fps"`
+			Error          string `json:"error"`
+		} `json:"webcamRunner"`
+	}
+	if err := callInto("state", nil, &s); err != nil {
+		return err
+	}
+	r := s.Runner
+	switch {
+	case r == nil || !r.Supported:
+		fmt.Println("Webcam Video Runner is not supported in this mode.")
+	case r.State == "running":
+		fmt.Printf("Webcam Video Runner is live (prerecorded) as %s on %s, %dx%d at %d fps\n",
+			safe(r.VirtualLabel), safe(r.VirtualDevice), r.Width, r.Height, r.FPS)
+	case r.State == "error":
+		fmt.Println("Webcam Video Runner failed:", safe(r.Error))
+	default:
+		fmt.Printf("Webcam Video Runner: %s\n", safe(r.State))
+	}
+	return nil
+}

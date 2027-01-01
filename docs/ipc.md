@@ -58,7 +58,7 @@ Method names and parameter handling live in `internal/core/api.go`.
 ## State and events
 
 Call `state` for a snapshot.
-The snapshot includes `self`, `devices`, `clipboard`, `clipboardPaused`, `transfers`, `commands`, `settings`, `webcam`, `mic`, `screen`, `desktop`, `speaker`, `browse`, and `herdr`.
+The snapshot includes `self`, `devices`, `clipboard`, `clipboardPaused`, `transfers`, `commands`, `settings`, `webcam`, `webcamRunner`, `mic`, `screen`, `desktop`, `speaker`, `browse`, and `herdr`.
 `browse` lists the [Browse PC](features.md#browse-pc) sessions, the oldest first: the `device` ID, the `name`, and `since`, the Unix time of the start.
 
 `self` describes this computer:
@@ -148,7 +148,7 @@ A device that is not paired shows only while it has a link.
 | Commands | `commands.add`, `commands.remove`, `commands.run` |
 | Notifications | `notification.dismiss`, `notification.dismissAll`, `notification.reply`, `notification.action`, `notification.copy`, `notify.send` |
 | Text messages | `sms.refresh`, `sms.thread`, `sms.send` |
-| Streams | `webcam.start`, `webcam.config`, `webcam.stop`, `mic.start`, `mic.stop`, `speaker.start`, `speaker.stop`, `screen.stop`, `desktop.stop`, `browse.stop` |
+| Streams | `webcam.start`, `webcam.config`, `webcam.stop`, `runner.cameras`, `runner.select`, `runner.record`, `runner.record.stop`, `runner.record.cancel`, `runner.discard`, `runner.start`, `runner.stop`, `mic.start`, `mic.stop`, `speaker.start`, `speaker.stop`, `screen.stop`, `desktop.stop`, `browse.stop` |
 | Approval | `approve.request`, `approve.wait`, `approve.enroll`, `approve.cancel` |
 | SSH key | `ssh.keys` |
 | Settings and updates | `settings.set`, `update.install`, `update.check`, `update.sendApp` |

@@ -1408,4 +1408,114 @@ Item {
       compare(requestsOf("mic.start").length, 1)
     }
   }
+
+  TestCase {
+    name: "VideoRunner"
+    when: mock.ready
+
+    function init() {
+      mock.state = mock.fixTimes(mock.fixture.state)
+      mock.requests = []
+      mock.failures = {}
+    }
+
+    function openDevicePage() {
+      mock.setState(function (s) {
+        s.webcam = null
+        s.webcamRunner = {
+          supported: true,
+          state: "idle",
+          cameras: [
+            { device: "/dev/video0", name: "Integrated Camera" },
+            { device: "/dev/video2", name: "USB Webcam" }
+          ],
+          selectedCamera: "/dev/video0",
+          maxDuration: 15
+        }
+      })
+      var view = createTemporaryObject(viewComponent, top)
+      verify(view !== null)
+      view.selectedId = top.pixel
+      view.tab = "device"
+      tryVerify(function () { return !!findBy(page(view), "objectName", "videoRunnerCard") })
+      return view
+    }
+
+    function test_hiddenWhenUnsupported() {
+      mock.setState(function (s) { s.webcamRunner = { supported: false, state: "idle", cameras: [], maxDuration: 15 } })
+      var view = createTemporaryObject(viewComponent, top)
+      verify(view !== null)
+      view.selectedId = top.pixel
+      view.tab = "device"
+      tryVerify(function () { return !!findBy(page(view), "objectName", "accessCard") })
+      var card = findBy(page(view), "objectName", "videoRunnerCard")
+      verify(!card || !card.visible)
+    }
+
+    function test_idleRecordPreviewRunStopAndErrorFlow() {
+      var view = openDevicePage()
+      var card = findBy(page(view), "objectName", "videoRunnerCard")
+      verify(card.visible)
+
+      // Idle -> Record
+      var recBtn = findBy(card, "objectName", "recordButton")
+      verify(recBtn.visible)
+      recBtn.clicked()
+      compare(requestsOf("runner.record").length, 1)
+      compare(requestsOf("runner.record")[0].params.device, "/dev/video0")
+      tryVerify(function () { return card.isRecording })
+
+      // Recording -> Stop & Preview
+      var stopRecBtn = findBy(card, "objectName", "stopRecordButton")
+      verify(stopRecBtn.visible)
+      stopRecBtn.clicked()
+      compare(requestsOf("runner.record.stop").length, 1)
+      tryVerify(function () { return card.isPreview })
+
+      // Preview -> Start Runner
+      var startBtn = findBy(card, "objectName", "startRunnerButton")
+      verify(startBtn.visible)
+      startBtn.clicked()
+      compare(requestsOf("runner.start").length, 1)
+      tryVerify(function () { return card.isRunning })
+
+      // Running -> Stop Runner
+      var stopRunBtn = findBy(card, "objectName", "stopRunnerButton")
+      verify(stopRunBtn.visible)
+      stopRunBtn.clicked()
+      compare(requestsOf("runner.stop").length, 1)
+      tryVerify(function () { return card.isIdle })
+
+      // Error -> Try again
+      mock.setState(function (s) {
+        s.webcamRunner.state = "error"
+        s.webcamRunner.error = "v4l2loopback is not loaded"
+      })
+      tryVerify(function () { return card.isError })
+      var recoverBtn = findBy(card, "objectName", "recoverButton")
+      verify(recoverBtn.visible)
+      recoverBtn.clicked()
+      compare(requestsOf("runner.discard").length, 1)
+      tryVerify(function () { return card.isIdle })
+    }
+
+    function test_phoneWebcamConflictPromptsReplace() {
+      var view = openDevicePage()
+      mock.setState(function (s) {
+        s.webcam = JSON.parse(JSON.stringify(mock.fixture.state.webcam))
+        s.webcamRunner.state = "preview"
+        s.webcamRunner.width = 1280
+        s.webcamRunner.height = 720
+        s.webcamRunner.fps = 30
+        s.webcamRunner.duration = 4.0
+      })
+      var card = findBy(page(view), "objectName", "videoRunnerCard")
+      tryVerify(function () { return card.isPreview && card.phoneWebcamActive })
+      var startBtn = findBy(card, "objectName", "startRunnerButton")
+      compare(startBtn.text, "Stop Phone & Start")
+      startBtn.clicked()
+      compare(requestsOf("runner.start").length, 1)
+      compare(requestsOf("runner.start")[0].params.replace, true)
+    }
+  }
 }

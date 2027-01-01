@@ -231,6 +231,9 @@ func (d *Daemon) claimWebcam(dev *Device, l streamLink, b webcamStart) *webcamSe
 	s.done, s.prev = d.sessions.webcamTurn.take()
 	old := d.webcam
 	d.webcam, d.webcamErr = s, ""
+	// Stop any active Webcam Video Runner playback so only one source
+	// writes to Flux Camera; runWebcam waits on webcamTurn.
+	d.stopRunnerPlaybackLocked()
 	// The settings of the last session belong to that session.
 	d.webcamConfig, d.webcamCaps = nil, nil
 	d.mu.Unlock()

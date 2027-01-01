@@ -113,6 +113,9 @@ func (d *Daemon) streamTargetLocked(kind string, named *Device) (*Device, error)
 	if from != nil {
 		return nil, apiErr("already_active", "%s already streams %s to this computer. To stop it, run: flux-cli %s stop", from.Name, what, kind)
 	}
+	if kind == "webcam" && d.runner != nil && (d.runner.state == RunnerStateStarting || d.runner.state == RunnerStateRunning) {
+		return nil, apiErr("already_active", "Webcam Video Runner is active. Stop it first with: flux-cli webcam runner stop")
+	}
 	if named != nil {
 		switch {
 		case !named.Paired:

@@ -95,6 +95,7 @@ type Daemon struct {
 	webcamErr    string
 	webcamConfig json.RawMessage
 	webcamCaps   json.RawMessage
+	runner       *runnerState
 	loopback     *desktop.Loopback
 	loopMu       sync.Mutex // held while fluxd creates loopback
 
@@ -416,6 +417,8 @@ func (d *Daemon) Busy() string {
 	switch {
 	case d.webcam != nil:
 		what = "the webcam"
+	case d.runner != nil && (d.runner.state == RunnerStateRecording || d.runner.state == RunnerStateStarting || d.runner.state == RunnerStateRunning):
+		what = "Webcam Video Runner"
 	case d.mic != nil:
 		what = "the microphone"
 	case d.screen != nil:
@@ -570,6 +573,7 @@ func (d *Daemon) Run() error {
 	}
 	removeClipImages(d.clipDir)
 	_ = os.Remove(d.clipDir)
+	d.cleanupRunner()
 	if in, ok := d.input.(*desktop.Input); ok {
 		in.Close()
 	}

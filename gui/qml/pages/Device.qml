@@ -21,6 +21,8 @@ Item {
   }
   // The phone camera as a webcam on this computer. Null when it is not used.
   readonly property var webcam: own(state.webcam || null, "from")
+  // Webcam Video Runner state on this Linux host, or null when unsupported.
+  readonly property var webcamRunner: state.webcamRunner || null
   // The phone microphone and the phone screen mirror. Null when not used.
   readonly property var mic: own(state.mic || null, "from")
   readonly property var screen: own(state.screen || null, "from")
@@ -131,7 +133,7 @@ Item {
   implicitHeight: col.implicitHeight
 
   // The cards of the streams that show now.
-  readonly property bool anyStream: !!webcam || !!mic || !!screen || !!speaker || browse.length > 0 || desktopShown || canAsk
+  readonly property bool anyStream: !!webcam || !!mic || !!screen || !!speaker || browse.length > 0 || desktopShown || canAsk || (!!webcamRunner && !!webcamRunner.supported)
   readonly property bool desktopShown: !!desktop && !desktop.error
 
   Column {
@@ -312,6 +314,18 @@ Item {
           idleTitle: root.idleTitle(root.webcamAsked, "the webcam")
           startActive: root.canSend(root.webcamSent)
           onStart: root.askStream("webcam")
+        }
+
+        // Webcam Video Runner (Linux physical camera -> ping-pong virtual camera)
+        VideoRunnerCard {
+          objectName: "videoRunnerCard"
+          flat: true
+          width: grid.width
+          height: implicitHeight
+          visible: !!root.webcamRunner && !!root.webcamRunner.supported
+          view: root.view
+          runner: root.webcamRunner
+          phoneWebcamActive: !!root.webcam && !root.webcam.error
         }
 
         // Phone microphone
