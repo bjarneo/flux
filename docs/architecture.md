@@ -114,6 +114,10 @@ fluxd uses them to offer a new Android app. An earlier app sends neither field.
 The Android app also sends `abis`, the list of its native code types, the best first.
 fluxd uses it to send the APK that fits the phone.
 
+An app that runs next to the Flux app of the same device, such as Geiger, sends `companion` with the value `true`.
+Without a device name, fluxd chooses such an app only when no other device is connected.
+So a command without `--device` continues to reach the Flux app.
+
 ## Desktop host contract
 
 Keep shared views independent of Quickshell.

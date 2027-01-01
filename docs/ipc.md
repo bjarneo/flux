@@ -168,6 +168,7 @@ When the build has a key and the release has no `SHA256SUMS.sig`, the phone gets
 The `device` parameter takes a device ID or a name.
 A name matches only a device that is paired or connected, and a paired device comes first.
 Without `device`, a method uses the only connected paired device.
+A device that sends [`companion`](architecture.md#app-versions) in its identity does not count while another device is connected.
 
 | Method | Parameters |
 | --- | --- |

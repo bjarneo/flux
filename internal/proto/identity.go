@@ -168,6 +168,10 @@ type Identity struct {
 	// neither.
 	App        string `json:"app,omitempty"`
 	AppVersion string `json:"appVersion,omitempty"`
+	// Companion is true for an app that runs next to the Flux app of the
+	// same device, such as Geiger. Without a device name, fluxd chooses
+	// such an app only when no other device is connected.
+	Companion bool `json:"companion,omitempty"`
 	// ABIs lists the native code types that the device runs, the best
 	// first, such as "arm64-v8a". Only the Android app sends it. fluxd uses
 	// it to choose the APK that it sends to the phone.

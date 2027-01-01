@@ -12,6 +12,7 @@ See [the command name](install.md#the-command-name).
 ## Select a device
 
 Flux uses the only connected paired device by default.
+An app that runs next to the Flux app of a phone, such as Geiger, does not count while another device is connected.
 With multiple devices, select a name or device ID:
 
 ```sh

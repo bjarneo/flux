@@ -76,7 +76,9 @@ func (d *Daemon) find(key string, match func(*Device) bool) (*Device, error) {
 }
 
 // pick returns the device that a request names. Without a name it returns
-// the only connected paired device.
+// the only connected paired device. A companion app counts only when no
+// other device is connected, because it runs on a device that also has the
+// Flux app.
 func (d *Daemon) pick(key string) (*Device, error) { return d.pickMatch(key, nil) }
 
 // pickMatch is pick with a limit on the devices that a name finds. See
@@ -87,11 +89,18 @@ func (d *Daemon) pickMatch(key string, match func(*Device) bool) (*Device, error
 	}
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	var found []*Device
+	var found, companions []*Device
 	for _, dev := range d.devices {
-		if dev.Paired && dev.link != nil {
+		switch {
+		case !dev.Paired || dev.link == nil:
+		case dev.Companion:
+			companions = append(companions, dev)
+		default:
 			found = append(found, dev)
 		}
+	}
+	if len(found) == 0 {
+		found = companions
 	}
 	switch len(found) {
 	case 0:

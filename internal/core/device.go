@@ -31,6 +31,9 @@ type Device struct {
 	// App and AppVersion come from the identity of the device.
 	App        string
 	AppVersion string
+	// Companion is true for an app that runs next to the Flux app of the
+	// same device. See pickMatch.
+	Companion bool
 	// ABIs are the native code types of an Android device, the best first.
 	// An earlier app sends none.
 	ABIs []string
@@ -173,6 +176,7 @@ func (dev *Device) setIdentity(id proto.Identity) {
 	dev.Incoming = id.IncomingCapabilities
 	dev.Outgoing = id.OutgoingCapabilities
 	dev.App, dev.AppVersion = proto.CleanText(id.App, maxAppText), proto.CleanText(id.AppVersion, maxAppText)
+	dev.Companion = id.Companion
 	dev.ABIs = cleanABIs(id.ABIs)
 	dev.oldApp = false
 	// A device that stops sharing a feature keeps no old data of it.

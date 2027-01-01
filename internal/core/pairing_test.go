@@ -908,6 +908,39 @@ func TestLookup(t *testing.T) {
 	}
 }
 
+// Without a name, a companion app is the default only while no other device
+// is connected. Its identity tells what it is.
+func TestPickCompanion(t *testing.T) {
+	d := &Daemon{devices: map[string]*Device{}}
+	add := func(id, name string, companion bool) *Device {
+		dev := newDevice(fmt.Sprintf("%032s", id))
+		dev.setIdentity(proto.Identity{DeviceID: dev.ID, DeviceName: name, DeviceType: "phone", Companion: companion})
+		dev.Paired, dev.link = true, &lan.Link{}
+		d.devices[dev.ID] = dev
+		return dev
+	}
+	geiger := add("a", "Pixel 8 Geiger", true)
+	if dev, err := d.pick(""); err != nil || dev != geiger {
+		t.Fatalf("a companion that is alone: %v", err)
+	}
+	phone := add("b", "Pixel 8", false)
+	if dev, err := d.pick(""); err != nil || dev != phone {
+		t.Fatalf("the Flux app next to a companion: %v", err)
+	}
+	if dev, err := d.pick("Pixel 8 Geiger"); err != nil || dev != geiger {
+		t.Fatalf("a companion by its name: %v", err)
+	}
+	phone.link = nil
+	if dev, err := d.pick(""); err != nil || dev != geiger {
+		t.Fatalf("a companion while the Flux app is offline: %v", err)
+	}
+	phone.link = &lan.Link{}
+	add("c", "Tab S9", false)
+	if _, err := d.pick(""); errCode(err) != "ambiguous" || strings.Contains(err.Error(), "Geiger") {
+		t.Fatalf("2 devices next to a companion: %v", err)
+	}
+}
+
 // TestDiscoveryKeepsPairedAddress checks that UDP and mDNS do not change
 // the address of a paired device. The address is only a dial candidate.
 func TestDiscoveryKeepsPairedAddress(t *testing.T) {
