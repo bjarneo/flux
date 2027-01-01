@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"flux/internal/desktop"
@@ -356,7 +357,11 @@ func (d *Daemon) runRunnerRecord(
 	defer cancel()
 
 	// Hard deadline slightly above runnerMaxDuration in case a V4L2 driver stalls.
-	watchdog := time.AfterFunc(runnerMaxDuration+3*time.Second, cancel)
+	var timedOut atomic.Bool
+	watchdog := time.AfterFunc(runnerMaxDuration+3*time.Second, func() {
+		timedOut.Store(true)
+		cancel()
+	})
 	defer watchdog.Stop()
 
 	args := []string{"-hide_banner", "-loglevel", "error"}
@@ -381,7 +386,9 @@ func (d *Daemon) runRunnerRecord(
 	}
 
 	stopDone := make(chan struct{})
-	defer close(stopDone)
+	var closeStopDone sync.Once
+	endStop := func() { closeStopDone.Do(func() { close(stopDone) }) }
+	defer endStop()
 	go func() {
 		select {
 		case <-stopCh:
@@ -403,6 +410,12 @@ func (d *Daemon) runRunnerRecord(
 	}()
 
 	waitErr := cmd.Wait()
+	watchdog.Stop()
+	endStop()
+	if timedOut.Load() {
+		d.finishRunnerRecordError(gen, clipPath, errors.New("recording timed out because the webcam stopped sending frames"))
+		return
+	}
 	if ctx.Err() != nil {
 		// Canceled by user or daemon shutdown.
 		_ = os.Remove(clipPath)
@@ -426,14 +439,16 @@ func (d *Daemon) runRunnerRecord(
 		return
 	}
 
-	meta, err := validateRunnerClip(ctx, ffprobe, clipPath)
+	valCtx, valCancel := context.WithTimeout(ctx, 15*time.Second)
+	defer valCancel()
+	meta, err := validateRunnerClip(valCtx, ffprobe, clipPath)
 	if err != nil {
 		d.finishRunnerRecordError(gen, clipPath, err)
 		return
 	}
 
 	// Best-effort poster frame for environments without QtMultimedia.
-	thumbCmd := childCommand(ctx, ffmpeg, "-hide_banner", "-loglevel", "error", "-i", clipPath, "-frames:v", "1", "-y", previewPath)
+	thumbCmd := childCommand(valCtx, ffmpeg, "-hide_banner", "-loglevel", "error", "-i", clipPath, "-frames:v", "1", "-y", previewPath)
 	if thumbErr := thumbCmd.Run(); thumbErr != nil {
 		_ = os.Remove(previewPath)
 		previewPath = ""
@@ -817,15 +832,19 @@ func (d *Daemon) runRunnerPlayback(
 		case <-ctx.Done():
 			return
 		}
+		live := false
 		d.mu.Lock()
 		if r := d.runner; r != nil && r.playGen == gen && (r.state == RunnerStateStarting || r.state == RunnerStateRunning) {
 			r.state = RunnerStateRunning
 			r.virtualDevice = loop.Path
 			r.virtualLabel = loop.Label
+			live = true
 		}
 		d.mu.Unlock()
-		d.toast("Webcam Video Runner is live as %s (prerecorded)", loop.Label)
-		d.markDirty()
+		if live {
+			d.toast("Webcam Video Runner is live as %s (prerecorded)", loop.Label)
+			d.markDirty()
+		}
 	}()
 
 	err = cmd.Wait()
