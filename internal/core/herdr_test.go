@@ -1544,3 +1544,32 @@ func TestUnsavedHerdrSettings(t *testing.T) {
 		t.Fatalf("a herdr switch is on after the error: %+v", d.cfg)
 	}
 }
+
+func TestHerdrTabLabels(t *testing.T) {
+	snap := herdr.Snapshot{
+		Workspaces: []herdr.Workspace{{ID: "wF", Label: "Projects", Number: 1}},
+		Tabs: []herdr.Tab{
+			{ID: "wF:t1", WorkspaceID: "wF", Label: "Supervisor", Number: 1},
+			{ID: "wF:t2", WorkspaceID: "wF", Label: "Dev1", Number: 2},
+			{ID: "wF:t3", WorkspaceID: "wF", Label: "3", Number: 3},
+			{ID: "wF:t4", WorkspaceID: "wF", Label: "SQL\u202eTUI", Number: 4},
+		},
+		Panes: []herdr.Pane{{ID: "wF:p4", WorkspaceID: "wF", TabID: "wF:t4", Cwd: "/src"}},
+		Agents: []herdr.Agent{
+			{PaneID: "wF:p1", WorkspaceID: "wF", TabID: "wF:t1", Agent: "claude", Title: "Fix docs"},
+			{PaneID: "wF:p2", WorkspaceID: "wF", TabID: "wF:t2", Agent: "claude", Title: "u@host:~/src"},
+			{PaneID: "wF:p3", WorkspaceID: "wF", TabID: "wF:t3", Agent: "claude", Title: "Claude Code"},
+		},
+	}
+	// A named tab goes in front of the title, a tab named by its number does not.
+	var titles []string
+	for _, a := range herdrAgents(snap) {
+		titles = append(titles, a.Title)
+	}
+	if want := []string{"Supervisor · Fix docs", "Dev1", "Claude Code"}; !slices.Equal(titles, want) {
+		t.Errorf("titles %q, want %q", titles, want)
+	}
+	if terms := herdrTerminals(snap); len(terms) != 1 || terms[0].Title != "SQL\ufffdTUI" {
+		t.Errorf("terminals %+v", terms)
+	}
+}

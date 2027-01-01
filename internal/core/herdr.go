@@ -578,6 +578,7 @@ func herdrAgents(snap herdr.Snapshot) []HerdrAgent {
 		}
 		return math.MaxInt
 	}
+	tabs := herdrTabLabels(snap)
 	agents := slices.Clone(snap.Agents)
 	sort.SliceStable(agents, func(i, j int) bool { return order(agents[i]) < order(agents[j]) })
 	out := make([]HerdrAgent, 0, len(agents))
@@ -594,7 +595,7 @@ func herdrAgents(snap herdr.Snapshot) []HerdrAgent {
 			status = herdr.StatusUnknown
 		}
 		agent := HerdrAgent{
-			Pane: a.PaneID, Agent: a.Agent, Status: status, Title: agentTitle(a),
+			Pane: a.PaneID, Agent: a.Agent, Status: status, Title: withTabLabel(tabs[a.TabID], agentTitle(a)),
 			Project: cleanLabel(projectName(cwd)), Workspace: cleanLabel(workspaces[a.WorkspaceID].Label),
 		}
 		if id := agentSession(a); id != "" {
@@ -603,6 +604,31 @@ func herdrAgents(snap herdr.Snapshot) []HerdrAgent {
 		out = append(out, agent)
 	}
 	return out
+}
+
+// herdrTabLabels maps each tab ID to its label, for the tabs that the user
+// named. herdr names a new tab by its number, which tells nothing.
+func herdrTabLabels(snap herdr.Snapshot) map[string]string {
+	labels := map[string]string{}
+	for _, t := range snap.Tabs {
+		label := strings.TrimSpace(cleanLabel(t.Label))
+		if _, err := strconv.Atoi(label); label != "" && err != nil {
+			labels[t.ID] = label
+		}
+	}
+	return labels
+}
+
+// withTabLabel puts the tab label in front of a title, so that the phone
+// can tell apart agents with the same title, such as 2 idle Claude Codes.
+func withTabLabel(label, title string) string {
+	switch {
+	case label == "":
+		return title
+	case title == "":
+		return label
+	}
+	return label + " · " + title
 }
 
 // herdrTerminals returns the panes without an agent, in the sidebar order
@@ -622,6 +648,7 @@ func herdrTerminals(snap herdr.Snapshot) []HerdrTerminal {
 		}
 		return math.MaxInt
 	}
+	tabs := herdrTabLabels(snap)
 	panes := slices.Clone(snap.Panes)
 	sort.SliceStable(panes, func(i, j int) bool { return order(panes[i]) < order(panes[j]) })
 	out := []HerdrTerminal{}
@@ -630,7 +657,7 @@ func herdrTerminals(snap herdr.Snapshot) []HerdrTerminal {
 			continue
 		}
 		out = append(out, HerdrTerminal{
-			Pane: p.ID, Title: cleanLabel(p.Title), Project: cleanLabel(projectName(paneCwd(p))),
+			Pane: p.ID, Title: withTabLabel(tabs[p.TabID], cleanLabel(p.Title)), Project: cleanLabel(projectName(paneCwd(p))),
 			Workspace: cleanLabel(workspaces[p.WorkspaceID].Label),
 		})
 	}

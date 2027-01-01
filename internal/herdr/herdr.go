@@ -171,6 +171,7 @@ type Pane struct {
 type Agent struct {
 	PaneID        string `json:"pane_id"`
 	WorkspaceID   string `json:"workspace_id"`
+	TabID         string `json:"tab_id"`
 	Agent         string `json:"agent"`
 	Name          string `json:"name"`
 	Status        string `json:"agent_status"`
