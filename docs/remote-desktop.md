@@ -463,11 +463,18 @@ The Omarchy panel uses `flux.shortcuts`. Each packet needs `remote_input = true`
 | `{"action": "focusWindow", "address": "0x5f6b3fd55b00"}` | Focus the window with that Hyprland address |
 | `{"action": "close"}` | Also `fullscreen`, `float`, `split`, `scratchpad`, `nextWindow`, `nextWorkspace`, and `previousWorkspace` |
 
-`fluxd` answers with `{"shortcuts": [{"ref", "keys", "description"}], "workspaces": [{"id", "windows"}], "active": 3, "windows": [...]}`, or with `{"error": "..."}`.
+`fluxd` answers with `{"shortcuts": [{"ref", "keys", "description"}], "workspaces": [{"id", "windows", "width", "height"}], "active": 3, "windows": [...]}`, or with `{"error": "..."}`.
 An answer to an action has no `shortcuts`.
+`width` and `height` of a workspace are the size of its monitor.
 
-Each entry of `windows` is `{"address", "workspace", "app", "class", "title", "focused"}`, in the order of the workspaces and then from the top left.
+Each entry of `windows` is `{"address", "workspace", "app", "class", "title", "focused", "x", "y", "width", "height", "floating"}`, in the order of the workspaces and then from the top left.
 `app` is the `Name` of the desktop entry whose `StartupWMClass` or file name is the class, else the last part of the class.
+`x` and `y` are the place of the window from the top left corner of its monitor, so that an app can draw a map of a workspace.
+A window on a workspace that does not show has its place too.
+The places and the sizes are logical pixels, after the scale and the rotation of the monitor.
+They are 0 when `fluxd` cannot read the monitors.
+Flux for Android, Flux for iOS, Flux for macOS, and Flux for Windows do not draw the map.
+
 `fluxd` sends `windows` only while the computer is unlocked, so that the lock screen keeps the window titles private.
 
 While the computer is locked, `fluxd` answers each body except `{}` with `{"error": "Unlock the computer first"}`.

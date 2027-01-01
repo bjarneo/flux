@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"math"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -16,7 +17,9 @@ import (
 
 // The Omarchy panel lists the windows of the active workspace. fluxd reads
 // them from hyprctl clients and names each app from its desktop entry, so
-// that the phone shows "Ghostty" for the class com.mitchellh.ghostty.
+// that the phone shows "Ghostty" for the class com.mitchellh.ghostty. Each
+// window has its place on its monitor, so that an app can draw a map of a
+// workspace.
 
 // Window is 1 window of a normal workspace.
 type Window struct {
@@ -28,6 +31,15 @@ type Window struct {
 	Class   string `json:"class"`
 	Title   string `json:"title"`
 	Focused bool   `json:"focused"`
+	// X and Y are the place of the top left corner on the monitor of the
+	// window. Width and Height are the size. All 4 are logical pixels, and 0
+	// when fluxd does not know the monitor.
+	X      int `json:"x"`
+	Y      int `json:"y"`
+	Width  int `json:"width"`
+	Height int `json:"height"`
+	// Floating is true for a window above the tiles.
+	Floating bool `json:"floating"`
 }
 
 // windowAddress matches a Hyprland window address.
@@ -36,15 +48,49 @@ var windowAddress = regexp.MustCompile(`^0x[0-9a-f]{1,16}$`)
 // maxWindowTitle is the most bytes of a window title that the phone gets.
 const maxWindowTitle = 200
 
+// monitorArea is the place and the size of 1 monitor in the layout of
+// Hyprland, in logical pixels.
+type monitorArea struct {
+	x, y, width, height int
+}
+
+// parseMonitorAreas returns the areas in the output of hyprctl monitors by
+// the Hyprland ID of the monitor. Hyprland gives the size of the mode, in
+// physical pixels before the rotation.
+func parseMonitorAreas(data []byte) map[int]monitorArea {
+	var hms []hyprMonitor
+	if json.Unmarshal(data, &hms) != nil {
+		return nil
+	}
+	areas := map[int]monitorArea{}
+	for _, m := range hms {
+		// A scale is a multiple of 1/120, but some versions of hyprctl print
+		// only 2 digits, such as 1.33.
+		scale := math.Round(m.Scale*120) / 120
+		if scale <= 0 {
+			continue
+		}
+		w, h := int(math.Round(float64(m.Width)/scale)), int(math.Round(float64(m.Height)/scale))
+		if m.Transform%2 == 1 {
+			w, h = h, w
+		}
+		areas[m.ID] = monitorArea{m.X, m.Y, w, h}
+	}
+	return areas
+}
+
 // parseWindows returns the mapped windows of the normal workspaces, in
-// the order of the workspaces, then from the top left. name gives the app
-// name of a class.
-func parseWindows(data []byte, name func(string) string) ([]Window, error) {
+// the order of the workspaces, then from the top left. areas gives the
+// monitor of a window its place, and name gives the app name of a class.
+func parseWindows(data []byte, areas map[int]monitorArea, name func(string) string) ([]Window, error) {
 	var all []struct {
 		Address        string `json:"address"`
 		Mapped         bool   `json:"mapped"`
 		Hidden         bool   `json:"hidden"`
 		At             [2]int `json:"at"`
+		Size           [2]int `json:"size"`
+		Monitor        int    `json:"monitor"`
+		Floating       bool   `json:"floating"`
 		Class          string `json:"class"`
 		Title          string `json:"title"`
 		FocusHistoryID int    `json:"focusHistoryID"`
@@ -70,14 +116,20 @@ func parseWindows(data []byte, name func(string) string) ([]Window, error) {
 		if w.Workspace.ID <= 0 || !w.Mapped || w.Hidden || !windowAddress.MatchString(w.Address) {
 			continue
 		}
-		out = append(out, Window{
+		win := Window{
 			Address:   w.Address,
 			Workspace: w.Workspace.ID,
 			App:       name(w.Class),
 			Class:     w.Class,
 			Title:     cutText(w.Title, maxWindowTitle),
 			Focused:   w.FocusHistoryID == 0,
-		})
+			Floating:  w.Floating,
+		}
+		if a, ok := areas[w.Monitor]; ok {
+			win.X, win.Y = w.At[0]-a.x, w.At[1]-a.y
+			win.Width, win.Height = w.Size[0], w.Size[1]
+		}
+		out = append(out, win)
 	}
 	return out, nil
 }

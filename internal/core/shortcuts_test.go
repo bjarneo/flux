@@ -50,45 +50,68 @@ func TestParseShortcuts(t *testing.T) {
 	}
 }
 
+// testAreas are a laptop panel, and a rotated monitor at its right.
+var testAreas = map[int]monitorArea{0: {0, 0, 1440, 900}, 1: {1440, -300, 1080, 1920}}
+
+func TestParseMonitorAreas(t *testing.T) {
+	got := parseMonitorAreas([]byte(`[
+		{"id":0,"name":"eDP-1","width":2880,"height":1800,"x":0,"y":0,"scale":2.00,"transform":0},
+		{"id":1,"name":"DP-1","width":1920,"height":1080,"x":1440,"y":-300,"scale":1.00,"transform":1},
+		{"id":2,"name":"DP-2","width":2560,"height":1440,"x":2520,"y":0,"scale":1.33,"transform":0},
+		{"id":3,"name":"DP-3","width":2560,"height":1440,"x":0,"y":0,"transform":0}
+	]`))
+	want := map[int]monitorArea{0: testAreas[0], 1: testAreas[1], 2: {2520, 0, 1920, 1080}}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("areas %+v, want %+v", got, want)
+	}
+	if got := parseMonitorAreas([]byte("not json")); got != nil {
+		t.Fatalf("areas %+v for bad JSON", got)
+	}
+}
+
 func TestParseWorkspaces(t *testing.T) {
-	got, err := parseWorkspaces([]byte(`[{"id":-98,"windows":1},{"id":2,"windows":3},{"id":10,"windows":0}]`))
+	data := []byte(`[{"id":-98,"windows":1,"monitorID":0},{"id":2,"windows":3,"monitorID":1},{"id":10,"windows":0,"monitorID":5}]`)
+	got, err := parseWorkspaces(data, testAreas)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := []Workspace{{2, 3}, {10, 0}}; !reflect.DeepEqual(got, want) {
+	if want := []Workspace{{2, 3, 1080, 1920}, {ID: 10}}; !reflect.DeepEqual(got, want) {
 		t.Fatalf("workspaces %+v, want %+v", got, want)
 	}
 }
 
 func TestParseWindows(t *testing.T) {
 	data := []byte(`[
-		{"address":"0x30","mapped":true,"hidden":false,"at":[960,0],"class":"chromium","title":"Pull request","focusHistoryID":2,"workspace":{"id":2}},
-		{"address":"0x10","mapped":true,"hidden":false,"at":[0,0],"class":"Alacritty","title":"nvim","focusHistoryID":0,"workspace":{"id":2}},
-		{"address":"0x20","mapped":true,"hidden":false,"at":[0,600],"class":"Alacritty","title":"herdr","focusHistoryID":1,"workspace":{"id":2}},
-		{"address":"0x40","mapped":true,"hidden":false,"at":[0,0],"class":"spotify","title":"Weightless","focusHistoryID":3,"workspace":{"id":1}},
+		{"address":"0x30","mapped":true,"hidden":false,"at":[2000,-280],"size":[520,1900],"monitor":1,"class":"chromium","title":"Pull request","focusHistoryID":2,"workspace":{"id":2}},
+		{"address":"0x10","mapped":true,"hidden":false,"at":[1460,-280],"size":[520,940],"monitor":1,"class":"Alacritty","title":"nvim","focusHistoryID":0,"workspace":{"id":2}},
+		{"address":"0x20","mapped":true,"hidden":false,"at":[1460,680],"size":[520,940],"monitor":1,"floating":true,"class":"Alacritty","title":"herdr","focusHistoryID":1,"workspace":{"id":2}},
+		{"address":"0x40","mapped":true,"hidden":false,"at":[18,38],"size":[1404,850],"monitor":0,"class":"spotify","title":"Weightless","focusHistoryID":3,"workspace":{"id":1}},
+		{"address":"0x80","mapped":true,"hidden":false,"at":[5000,38],"size":[1404,850],"monitor":7,"class":"mpv","title":"no monitor","focusHistoryID":8,"workspace":{"id":3}},
 		{"address":"0x50","mapped":true,"hidden":false,"at":[0,0],"class":"btop","title":"btop","focusHistoryID":4,"workspace":{"id":-98}},
 		{"address":"0x60","mapped":false,"hidden":false,"at":[0,0],"class":"x","title":"unmapped","focusHistoryID":5,"workspace":{"id":1}},
 		{"address":"0x70","mapped":true,"hidden":true,"at":[0,0],"class":"x","title":"hidden","focusHistoryID":6,"workspace":{"id":1}},
 		{"address":"bad","mapped":true,"hidden":false,"at":[0,0],"class":"x","title":"bad address","focusHistoryID":7,"workspace":{"id":1}}
 	]`)
-	got, err := parseWindows(data, func(c string) string { return "app " + c })
+	got, err := parseWindows(data, testAreas, func(c string) string { return "app " + c })
 	if err != nil {
 		t.Fatal(err)
 	}
+	// The place counts from the top left corner of the monitor.
 	want := []Window{
-		{"0x40", 1, "app spotify", "spotify", "Weightless", false},
-		{"0x10", 2, "app Alacritty", "Alacritty", "nvim", true},
-		{"0x30", 2, "app chromium", "chromium", "Pull request", false},
-		{"0x20", 2, "app Alacritty", "Alacritty", "herdr", false},
+		{"0x40", 1, "app spotify", "spotify", "Weightless", false, 18, 38, 1404, 850, false},
+		{"0x10", 2, "app Alacritty", "Alacritty", "nvim", true, 20, 20, 520, 940, false},
+		{"0x30", 2, "app chromium", "chromium", "Pull request", false, 560, 20, 520, 1900, false},
+		{"0x20", 2, "app Alacritty", "Alacritty", "herdr", false, 20, 980, 520, 940, true},
+		{Address: "0x80", Workspace: 3, App: "app mpv", Class: "mpv", Title: "no monitor"},
 	}
 	if !reflect.DeepEqual(got, want) {
-		t.Fatalf("windows %+v, want %+v", got, want)
+		t.Fatalf("windows:\n got %+v\nwant %+v", got, want)
 	}
-	long, err := parseWindows([]byte(`[{"address":"0x1","mapped":true,"at":[0,0],"title":"`+strings.Repeat("é", 150)+`","workspace":{"id":1}}]`), className)
+	long, err := parseWindows([]byte(`[{"address":"0x1","mapped":true,"at":[0,0],"title":"`+strings.Repeat("é", 150)+`","workspace":{"id":1}}]`), nil, className)
 	if err != nil || len(long) != 1 || len(long[0].Title) > maxWindowTitle {
 		t.Fatalf("long title: %v %v", long, err)
 	}
-	if _, err := parseWindows([]byte("not json"), className); err == nil {
+	if _, err := parseWindows([]byte("not json"), nil, className); err == nil {
 		t.Fatal("no error for bad JSON")
 	}
 }
@@ -201,7 +224,8 @@ func fakeHyprctl(t *testing.T, delay string) string {
 		"echo \"$*\" >> " + calls + "\n" +
 		"/usr/bin/sleep " + delay + "\n" +
 		"case \"$*\" in\n" +
-		"'-j workspaces') echo '[{\"id\":1,\"windows\":2}]' ;;\n" +
+		"'-j monitors') echo '[{\"id\":0,\"width\":2880,\"height\":1800,\"scale\":2}]' ;;\n" +
+		"'-j workspaces') echo '[{\"id\":1,\"windows\":2,\"monitorID\":0}]' ;;\n" +
 		"'-j activeworkspace') echo '{\"id\":1}' ;;\n" +
 		"'-j clients') echo '[]' ;;\n" +
 		"'-j binds') echo '[]' ;;\n" +
@@ -290,8 +314,8 @@ func TestShortcutsOneRequestInFlight(t *testing.T) {
 	if n := len(l.states()); n != 2 {
 		t.Fatalf("%d answers, want 2", n)
 	}
-	// Each answer reads the workspaces, the active workspace, and the windows.
-	if got := hyprctlCalls(t, calls); len(got) != 6 {
+	// Each answer reads the monitors, the workspaces, the active workspace, and the windows.
+	if got := hyprctlCalls(t, calls); len(got) != 8 {
 		t.Fatalf("hyprctl ran %d times: %q", len(got), got)
 	}
 }

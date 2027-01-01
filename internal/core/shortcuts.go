@@ -30,7 +30,8 @@ import (
 //
 // While the screen is unlocked, each answer also lists the windows, so that
 // the phone shows the windows of the active workspace and focuses 1 of
-// them by its address.
+// them by its address. A window has its place on its monitor, and a
+// workspace has the size of its monitor.
 //
 // Hyprland 0.56 and later use a Lua configuration. Each binding then calls
 // a Lua function, and hyprctl binds gives the registry reference of that
@@ -54,6 +55,10 @@ type Shortcut struct {
 type Workspace struct {
 	ID      int `json:"id"`
 	Windows int `json:"windows"`
+	// Width and Height are the size of the monitor of the workspace in
+	// logical pixels. They are 0 when fluxd does not know the monitor.
+	Width  int `json:"width"`
+	Height int `json:"height"`
 }
 
 // hyprBind is 1 entry of hyprctl -j binds.
@@ -119,10 +124,12 @@ func parseShortcuts(data []byte) ([]Shortcut, error) {
 }
 
 // parseWorkspaces returns the normal workspaces, without the special ones.
-func parseWorkspaces(data []byte) ([]Workspace, error) {
+// areas gives the size of the monitor of each workspace.
+func parseWorkspaces(data []byte, areas map[int]monitorArea) ([]Workspace, error) {
 	var all []struct {
-		ID      int `json:"id"`
-		Windows int `json:"windows"`
+		ID        int `json:"id"`
+		Windows   int `json:"windows"`
+		MonitorID int `json:"monitorID"`
 	}
 	if err := json.Unmarshal(data, &all); err != nil {
 		return nil, fmt.Errorf("read the workspaces: %w", err)
@@ -130,7 +137,8 @@ func parseWorkspaces(data []byte) ([]Workspace, error) {
 	out := []Workspace{}
 	for _, w := range all {
 		if w.ID > 0 {
-			out = append(out, Workspace{ID: w.ID, Windows: w.Windows})
+			a := areas[w.MonitorID]
+			out = append(out, Workspace{ID: w.ID, Windows: w.Windows, Width: a.width, Height: a.height})
 		}
 	}
 	return out, nil
@@ -372,11 +380,16 @@ func (d *Daemon) shortcutState(list, windows bool) (map[string]any, error) {
 		}
 		body["shortcuts"] = shortcuts
 	}
+	// Without the monitors, the workspaces and the windows have no place.
+	var areas map[int]monitorArea
+	if data, err := hyprctl(ctx, "-j", "monitors"); err == nil {
+		areas = parseMonitorAreas(data)
+	}
 	data, err := hyprctl(ctx, "-j", "workspaces")
 	if err != nil {
 		return nil, err
 	}
-	workspaces, err := parseWorkspaces(data)
+	workspaces, err := parseWorkspaces(data, areas)
 	if err != nil {
 		return nil, err
 	}
@@ -386,7 +399,7 @@ func (d *Daemon) shortcutState(list, windows bool) (map[string]any, error) {
 		if err != nil {
 			return nil, err
 		}
-		list, err := parseWindows(data, desktopApps.name)
+		list, err := parseWindows(data, areas, desktopApps.name)
 		if err != nil {
 			return nil, err
 		}

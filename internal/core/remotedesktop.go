@@ -277,14 +277,19 @@ func pickRecorder(ctx context.Context, lookPath func(string) (string, error), en
 	return gpuRecorder(gpu), nil
 }
 
-// hyprMonitor is 1 monitor in the output of hyprctl monitors -j.
+// hyprMonitor is 1 monitor in the output of hyprctl monitors -j. X and Y
+// are logical pixels. Width and Height are physical pixels.
 type hyprMonitor struct {
-	Name       string `json:"name"`
-	Width      int    `json:"width"`
-	Height     int    `json:"height"`
-	Transform  int    `json:"transform"`
-	DPMSStatus bool   `json:"dpmsStatus"`
-	Disabled   bool   `json:"disabled"`
+	ID         int     `json:"id"`
+	Name       string  `json:"name"`
+	X          int     `json:"x"`
+	Y          int     `json:"y"`
+	Width      int     `json:"width"`
+	Height     int     `json:"height"`
+	Scale      float64 `json:"scale"`
+	Transform  int     `json:"transform"`
+	DPMSStatus bool    `json:"dpmsStatus"`
+	Disabled   bool    `json:"disabled"`
 }
 
 // parseHyprMonitors returns the monitors in the output of hyprctl
