@@ -33,9 +33,10 @@ import (
 // them by its address.
 //
 // Hyprland 0.56 and later use a Lua configuration. Each binding then calls
-// a Lua function, and hyprctl binds shows the dispatcher "__lua" with the
-// registry reference of that function. fluxd calls a binding only by a
-// reference that the current binding list holds.
+// a Lua function, and hyprctl binds gives the registry reference of that
+// function in arg. Hyprland 0.56 sets dispatcher to "__lua". Hyprland 0.57
+// sets dispatcher to "HL.Dispatcher(...)" or "function: 0x...". fluxd calls
+// a binding only by a reference that the current binding list holds.
 
 // Shortcut is 1 key binding of Hyprland with a description.
 type Shortcut struct {
@@ -76,6 +77,16 @@ var hyprMods = []struct {
 
 var luaRef = regexp.MustCompile(`^[0-9]{1,9}$`)
 
+// isLuaDispatcher reports whether dispatcher comes from a Lua key binding in
+// hyprctl -j binds. Hyprland 0.56 writes "__lua". Hyprland 0.57 writes
+// "HL.Dispatcher(...)" for built-in dispatchers and "function: 0x..." for
+// Lua functions.
+func isLuaDispatcher(dispatcher string) bool {
+	return dispatcher == "__lua" ||
+		(strings.HasPrefix(dispatcher, "HL.Dispatcher(") && strings.HasSuffix(dispatcher, ")")) ||
+		strings.HasPrefix(dispatcher, "function: ")
+}
+
 // parseShortcuts returns the bindings that the phone can run: the key
 // bindings with a description, 1 for each description, in the order of the
 // configuration. It skips the mouse bindings and the bindings of a submap.
@@ -89,7 +100,7 @@ func parseShortcuts(data []byte) ([]Shortcut, error) {
 	for _, b := range binds {
 		d := strings.TrimSpace(b.Description)
 		if b.Mouse || b.CatchAll || !b.HasDescription || d == "" || b.Submap != "" ||
-			b.Dispatcher != "__lua" || !luaRef.MatchString(b.Arg) || seen[d] {
+			!isLuaDispatcher(b.Dispatcher) || !luaRef.MatchString(b.Arg) || seen[d] {
 			continue
 		}
 		seen[d] = true

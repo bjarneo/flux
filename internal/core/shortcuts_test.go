@@ -23,7 +23,11 @@ func TestParseShortcuts(t *testing.T) {
 		{"modmask":64,"key":"R","description":"Resize mode","has_description":true,"dispatcher":"__lua","arg":"201","submap":"resize"},
 		{"modmask":64,"key":"E","description":"","has_description":false,"dispatcher":"__lua","arg":"202","submap":""},
 		{"modmask":64,"key":"X","description":"Old style","has_description":true,"dispatcher":"exec","arg":"kitty","submap":""},
-		{"modmask":64,"key":"Y","description":"Bad reference","has_description":true,"dispatcher":"__lua","arg":"1); os.exit(","submap":""}
+		{"modmask":64,"key":"1","description":"Old numeric arg","has_description":true,"dispatcher":"workspace","arg":"1","submap":""},
+		{"modmask":64,"key":"Y","description":"Bad reference","has_description":true,"dispatcher":"__lua","arg":"1); os.exit(","submap":""},
+		{"modmask":0,"key":"XF86AudioRaiseVolume","description":"Volume up","has_description":true,"dispatcher":"HL.Dispatcher(global)","arg":"19","submap":""},
+		{"modmask":0,"key":"XF86AudioMicMute","description":"Mute microphone","has_description":true,"dispatcher":"HL.Dispatcher(exec_cmd)","arg":"28","submap":""},
+		{"modmask":64,"key":"C","description":"Universal copy","has_description":true,"dispatcher":"function: 0x5608c69e1a80","arg":"11","submap":""}
 	]`)
 	got, err := parseShortcuts(data)
 	if err != nil {
@@ -34,6 +38,9 @@ func TestParseShortcuts(t *testing.T) {
 		{Ref: "317", Keys: "SUPER SHIFT RETURN", Description: "Browser"},
 		{Ref: "114", Keys: "SUPER", Description: "Switch to workspace 3"},
 		{Ref: "9", Keys: "CTRL ALT SHIFT comma", Description: "All modifiers"},
+		{Ref: "19", Keys: "XF86AudioRaiseVolume", Description: "Volume up"},
+		{Ref: "28", Keys: "XF86AudioMicMute", Description: "Mute microphone"},
+		{Ref: "11", Keys: "SUPER C", Description: "Universal copy"},
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("shortcuts:\n got %+v\nwant %+v", got, want)

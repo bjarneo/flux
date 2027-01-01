@@ -478,7 +478,8 @@ Each device has 1 request in flight.
 The requests that come during it join into 1 next request, and the last action wins.
 
 In a Lua configuration, each Hyprland key binding calls a Lua function.
-`hyprctl binds` shows the registry reference of that function as the argument of the `__lua` dispatcher.
+`hyprctl binds` shows the registry reference of that function in `arg`.
+Hyprland 0.56 uses the `__lua` dispatcher, and Hyprland 0.57 uses `HL.Dispatcher(...)` or `function: 0x...`.
 To run a binding, `fluxd` reads the bindings again, checks that the reference is in the list, and runs `hyprctl eval` with that reference.
 The phone can run only a binding that the configuration defines.
 
